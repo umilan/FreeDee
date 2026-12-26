@@ -199,7 +199,7 @@ export function fillHoles(vs, loops, F) {
     };
   };
   app.pushUndo({ undo });
-  return { tris: tris.length / 3, holes: parts.length, textured: !!undoTex };
+  return { tris: tris.length / 3, holes: parts.length, textured: !!undoTex, undoTex }; // (undoTex: for a caller that folds the fill into its own ⌘Z)
 }
 
 /** A plane through points with the rims' normal (for the texture's chart when there is no flattened surface). */

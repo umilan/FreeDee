@@ -4,8 +4,8 @@
 // and non-manifold edges (shown, left as they are). Repair then, in order: merges the near-duplicate points,
 // removes the broken triangles, turns every face the way of its neighbours and the whole outward (a closed piece:
 // by its volume; an open one: the way most of its faces already point), removes the small loose pieces (off by
-// default), fills the holes (holes.js — curved, as dense as the mesh around; the border of an open sheet or scan
-// is no hole and stays open) and rebuilds the shading of the points it touched.
+// default), fills the holes (holes.js — curved, as dense as the mesh around, the texture beside them repainted
+// over them; the border of an open sheet or scan is no hole and stays open) and rebuilds the shading of the points it touched.
 import * as THREE from 'three';
 import { settings, setSetting } from './settings.js';
 import { geomState, setGeomState } from './geomstate.js';
@@ -194,6 +194,7 @@ export function repairHtml(vs) {
       ${row('repairClean', r.degenerate + r.doubled, 'Remove broken triangles', `Triangles with no area (${fmt(r.degenerate)}) and triangles twice on the same points (${fmt(r.doubled)}) — removed`)}
       ${row('repairFlip', r.flipped, 'Turn flipped faces outward', 'Faces turned the other way than their neighbours (their dark inside shows) — turned to match, and each piece outward')}
       ${row('repairHoles', r.holes, 'Fill holes', `Holes in the surface — filled with triangles as dense as the mesh around and curved like it${r.borders ? ` · ${fmt(r.borders)} open border${r.borders > 1 ? 's' : ''} (the edge of an open sheet or scan) stay open` : ''}`)}
+      ${r.holes && vs.mesh?.geometry?.attributes?.uv ? `<label class="simp-merge rp-row rp-sub" title="Paint the filled holes with the texture of the surface beside them (healed into the rim) — off: the fill takes the colours of its rim stretched"><input type="checkbox" data-rp="repairTex"${s.repairTex ? ' checked' : ''}${s.repairHoles ? '' : ' disabled'}><span>Repaint texture over them</span><b></b></label>` : ''}
       ${row('repairLoose', r.loose, 'Remove small loose pieces', `Pieces not joined to the rest, under 1% of the faces each (${fmt(r.looseFaces)} faces in all) — off: kept`)}
     </div>
     <div class="paint-row muted rp-info">${fmt(r.m)} triangles · ${fmt(r.pieces)} piece${r.pieces === 1 ? '' : 's'}${r.borders ? ` · ${fmt(r.borders)} open border${r.borders > 1 ? 's' : ''}` : ''}${r.nonManifold ? ` · ${fmt(r.nonManifold)} edge${r.nonManifold > 1 ? 's' : ''} with 3+ faces (left as they are)` : ''}</div>
@@ -331,7 +332,7 @@ export function runRepair(vs) {
   const changed = weld || removed || turned;
   if (changed) { setGeomState(geom, mid); vs.changed(geom); }
   // holes (on the repaired surface), filled by holes.js — its own ⌘Z is folded into this one
-  let filled = 0;
+  let filled = 0, texUndo = null, textured = false;
   if (s.repairHoles && r.holes) {
     const dd = vs.data(), all = new Uint8Array(dd.ng).fill(1);
     let area = 0;
@@ -341,8 +342,8 @@ export function runRepair(vs) {
     if (loops.length) {
       if (!changed) setGeomState(geom, { ...before, attrs: { ...before.attrs }, index: new THREE.BufferAttribute(geom.index.array.slice(), 1) }); // (holes.js writes into the index: keep the old one for ⌘Z)
       const push = app.pushUndo, tex = settings.vselTex;
-      app.pushUndo = () => {}; settings.vselTex = false; // (one ⌘Z; the fill takes the texture of its rim)
-      try { filled = fillHoles(vs, loops, null)?.holes || 0; } catch (e) { console.warn('repair: fill holes', e); } finally { app.pushUndo = push; settings.vselTex = tex; }
+      app.pushUndo = () => {}; settings.vselTex = !!s.repairTex; // (one ⌘Z: the fill's texture undo is folded in below)
+      try { const f = fillHoles(vs, loops, null); filled = f?.holes || 0; texUndo = f?.undoTex || null; textured = !!f?.textured; } catch (e) { console.warn('repair: fill holes', e); } finally { app.pushUndo = push; settings.vselTex = tex; }
     }
   }
   if (!changed && !filled) { app.toast('Nothing to repair with the rows checked', '', 1800); return; }
@@ -353,13 +354,15 @@ export function runRepair(vs) {
   if (weld) parts.push(`${r.near.toLocaleString('en-US')} points merged`);
   if (removed) parts.push(`${removed.toLocaleString('en-US')} triangles removed`);
   if (turned) parts.push(`${turned.toLocaleString('en-US')} faces turned`);
-  if (filled) parts.push(`${filled} hole${filled > 1 ? 's' : ''} filled`);
+  if (filled) parts.push(`${filled} hole${filled > 1 ? 's' : ''} filled${textured ? ' and repainted' : ''}`);
   const label = `Repair: ${parts.join(' · ')}`;
   const swap = (st) => { setGeomState(geom, st); vs.changed(geom); if (vs.mesh?.geometry === geom) { vs.selectVerts([]); if (vs._repair?.geom === geom) vs._repair.report = analyze(geom); vs.render(); } };
   vs.selectVerts([]);
+  // the repainted texture (the fill's own material) goes back and forth with the shape
   const undo = () => {
+    const texRedo = texUndo ? texUndo() : null;
     swap(before); app.toast('Repair undone', '', 1000);
-    return () => { swap(fin); app.toast('Repair redone', '', 1000); return undo; };
+    return () => { swap(fin); if (texRedo) texUndo = texRedo(); app.toast('Repair redone', '', 1000); return undo; };
   };
   const entry = { undo };
   app.pushUndo(entry);

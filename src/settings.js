@@ -122,6 +122,7 @@ export const DEFAULTS = {
   repairClean: true,     // Repair mesh: remove zero-area and doubled triangles
   repairFlip: true,      // Repair mesh: turn flipped faces the way of their neighbours, each piece outward
   repairHoles: true,     // Repair mesh: fill holes (not the border of an open sheet or scan)
+  repairTex: true,       // Repair mesh: repaint the filled holes with the texture beside them (textured meshes)
   repairLoose: false,    // Repair mesh: remove small loose pieces (under 1% of the faces each)
   shaperShape: 'circle',  // mesh edit → Face Shaper: the shape in the middle of each selected face (circle · square · ngon)
   shaperSegs: 16,        // Face Shaper: corners around the circle
