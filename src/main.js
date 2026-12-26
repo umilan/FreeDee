@@ -1,4 +1,5 @@
 // FreeDee — app wiring: loading, walking, UI.
+import { Decals } from './decal.js';
 import { openRepair as openRepairPanel } from './repair.js';
 import { Library } from './library.js';
 import { makeShaper } from './faceshaper.js';
@@ -241,6 +242,7 @@ class App {
     this.primHandles = new PrimHandles(this); // size handles on a selected shape from Add
     this.viewer.onLateUpdate(() => { if (this.gizmo?.pickEl) this.gizmo.updatePivotPick(); this.primHandles.update(); }); // (after the camera moved: no lag)
     this.objSym = new ObjectSymmetry(this); // Actions → Symmetry: mirror copies / flips
+    this.decals = new Decals(this); // image plates as decals on the surfaces under them (decal.js)
     this.liveBool = new LiveBoolean(this); // the bottom bar's Boolean: a live Boolean group, Apply makes it a mesh
     this.tree.redirect = (o) => this.liveBool.redirect(this.objSym.redirect(o)); // a live mirror copy can't be selected: its original is (a Boolean's result: its group)
     this.toolDock = new ToolDock(this); // tool settings boxes in the right panel
@@ -2045,7 +2047,7 @@ class App {
         ${dis(meshes, `<button class="btn small" data-s="sameMat" title="Select every object that uses the same material as the selection (same material, or same material name)">Select same material</button>`)}
         ${dis(meshes && !this.meshEdit, `<div class="btn-group" role="group" aria-label="Subdivide"><button class="btn small" data-s="subdiv" title="Split every face of the selected meshes into quads (a quad into 4, a triangle into 3) — the shape stays as it is. Again: finer">Subdivide</button><button class="btn small" data-s="subsmooth" title="Split every face into quads and round the shape (Catmull-Clark) — a cube becomes a rounded box. Again: smoother">Smooth</button></div>`)}
         ${dis(meshes && !this.meshEdit && sel.length === 1, `<button class="btn small" data-s="repair" title="Repair mesh: find what is broken — points not joined, broken triangles, flipped faces (dark patches), holes, loose pieces — and fix it (opens mesh edit with its rows)">${icon('wrench')} Repair</button>`)}
-      </div>${this.objSym.linkHtml(sel)}${this.objSym.sectionHtml(sel)}${this.liveBool.sectionHtml(sel)}${this.boolTool.sectionHtml(sel)}`;
+      </div>${this.objSym.linkHtml(sel)}${this.objSym.sectionHtml(sel)}${this.liveBool.sectionHtml(sel)}${this.boolTool.sectionHtml(sel)}${this.decals.sectionHtml(sel)}`;
     this.bindLookRows(el, sel);
     this.bindAdjustRows(el, sel);
     this.gizmo.bindPanel(el);
@@ -2061,6 +2063,7 @@ class App {
     el.querySelector('[data-s="repair"]')?.addEventListener('click', () => this.repairMesh(sel[0]));
     this.objSym.bind(el, sel);
     this.liveBool.bind(el, sel);
+    this.decals.bind(el, sel);
     this.boolTool.bind(el);
     el.querySelector('[data-s="subsmooth"]')?.addEventListener('click', () => this.subdivide(sel, true));
     if (this.meshEdit) { // a note / dimension line picked while editing a mesh: the mesh's tools stay here, not floating

@@ -1,0 +1,264 @@
+// Decals: an image plate (an image opened on its own) turned into a decal — its picture is projected straight
+// through the plate onto every surface within reach in front of it and behind it (Depth: a share of the plate's
+// size), lies on them as a sticker (their shading, the image's transparency) and follows the plate live: move,
+// turn or size the plate with the gizmo and the decal slides over the surfaces. The plate is its projector: it shows
+// see-through while selected (to grab it), else it is hidden but still takes clicks (a click on the decal picks
+// it). Object panel → Decal (an image plate selected): the switch and Depth (Shift: 5% steps); each one ⌘Z, kept
+// with the session ({ decal } step). Surfaces turned away from the plate get the picture the right way round too.
+import * as THREE from 'three';
+
+const PLATES = new Set();          // plates that are (or were) decals
+const REAL = new WeakMap();        // plate → its own material while it stands in
+const STAND = new WeakMap();       // own material → { hidden, ghost }
+let shiftDown = false;
+addEventListener('keydown', (e) => { if (e.key === 'Shift') shiftDown = true; }, true);
+addEventListener('keyup', (e) => { if (e.key === 'Shift') shiftDown = false; }, true);
+addEventListener('blur', () => { shiftDown = false; });
+
+const within = (o, root) => { for (let x = o; x; x = x.parent) if (x === root) return true; return false; };
+const isShown = (o, scene) => { for (let x = o; x; x = x.parent) { if (!x.visible) return false; if (x === scene) return true; } return false; };
+
+/** Make the plate a decal (rec: its session step { decal, depth, on }). */
+export function registerDecal(plate, rec) { plate.userData.decal = rec; PLATES.add(plate); }
+
+function standIn(m, mode) {
+  let s = STAND.get(m);
+  if (!s) {
+    const mk = (f) => { const d = m.clone(); d.userData = { ...m.userData, editDim: true, dimOf: m, decalStand: true }; f(d); return d; };
+    s = { hidden: mk((d) => { d.visible = false; }), ghost: mk((d) => { d.transparent = true; d.depthWrite = false; d.opacity = 0.25; }) };
+    STAND.set(m, s);
+  }
+  return s[mode];
+}
+
+/** The projector of a plate: origin, its axes in the world (ex, ey: the plate's x / y, ez: its facing, unit), its rectangle and depth. */
+function projector(plate, depth) {
+  plate.updateWorldMatrix(true, false);
+  const g = plate.geometry;
+  if (!g.boundingBox) g.computeBoundingBox();
+  const b = g.boundingBox, M = plate.matrixWorld;
+  const o = new THREE.Vector3().setFromMatrixPosition(M);
+  const ex = new THREE.Vector3().setFromMatrixColumn(M, 0), ey = new THREE.Vector3().setFromMatrixColumn(M, 1);
+  const ez = ex.clone().cross(ey).normalize();
+  const W = (b.max.x - b.min.x) * ex.length(), H = (b.max.y - b.min.y) * ey.length();
+  return { o, ex, ey, ez, lx: ex.lengthSq() || 1, ly: ey.lengthSq() || 1, x0: b.min.x, x1: b.max.x, y0: b.min.y, y1: b.max.y, D: Math.max(W, H) * depth, size: Math.max(W, H) };
+}
+
+/** The decal's geometry (world coordinates) for a plate over the given meshes, or null. */
+export function decalGeometry(plate, depth, meshes) {
+  const pj = projector(plate, depth), { o, ex, ey, ez, lx, ly, x0, x1, y0, y1, D } = pj;
+  if (!(x1 > x0 && y1 > y0 && D > 0)) return null;
+  // the projector box in the world (to skip meshes far away)
+  const box = new THREE.Box3();
+  for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [-D, D]) box.expandByPoint(o.clone().addScaledVector(ex, x).addScaledVector(ey, y).addScaledVector(ez, z));
+  const pos = [], nrm = [], uv = [], eps = pj.size * 2e-4;
+  const wb = new THREE.Box3(), nm = new THREE.Matrix3(), v = new THREE.Vector3(), n = new THREE.Vector3();
+  const planes = [[0, 1, x0], [0, -1, x1], [1, 1, y0], [1, -1, y1], [2, 1, -D], [2, -1, D]]; // keep: s·coord ≥ s·bound
+  for (const mesh of meshes) {
+    const g = mesh.geometry, P = g.attributes.position, N = g.attributes.normal;
+    if (!P) continue;
+    if (!g.boundingBox) g.computeBoundingBox();
+    wb.copy(g.boundingBox).applyMatrix4(mesh.matrixWorld);
+    if (!wb.intersectsBox(box)) continue;
+    const M = mesh.matrixWorld;
+    nm.getNormalMatrix(M);
+    // every point in the projector's coordinates (x, y: the plate's own; z: the distance in front of it)
+    const cnt = P.count, Q = new Float32Array(cnt * 3);
+    for (let i = 0; i < cnt; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(M).sub(o);
+      Q[3 * i] = v.dot(ex) / lx; Q[3 * i + 1] = v.dot(ey) / ly; Q[3 * i + 2] = v.dot(ez);
+    }
+    const I = g.index, nt = I ? Math.floor(I.count / 3) : Math.floor(cnt / 3);
+    for (let t = 0; t < nt; t++) {
+      const a = I ? I.getX(3 * t) : 3 * t, b = I ? I.getX(3 * t + 1) : 3 * t + 1, c = I ? I.getX(3 * t + 2) : 3 * t + 2;
+      // all three corners outside one side of the box: skip
+      let out = false;
+      for (const [k, s, lim] of planes) if (s * Q[3 * a + k] < s * lim && s * Q[3 * b + k] < s * lim && s * Q[3 * c + k] < s * lim) { out = true; break; }
+      if (out) continue;
+      // the face's normal (world) and which way it faces the plate
+      const A = new THREE.Vector3().fromBufferAttribute(P, a).applyMatrix4(M), B = new THREE.Vector3().fromBufferAttribute(P, b).applyMatrix4(M), C = new THREE.Vector3().fromBufferAttribute(P, c).applyMatrix4(M);
+      const fn = B.sub(A).cross(C.sub(A));
+      if (fn.lengthSq() < 1e-30) continue;
+      fn.normalize();
+      const facing = fn.dot(ez);
+      if (Math.abs(facing) < 0.15) continue; // edge-on: it would smear
+      // the polygon (projector coordinates + world normal), clipped by the box
+      let poly = [a, b, c].map((i) => {
+        if (N) n.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); else n.copy(fn);
+        if (n.dot(fn) < 0) n.negate();
+        return [Q[3 * i], Q[3 * i + 1], Q[3 * i + 2], n.x, n.y, n.z];
+      });
+      for (const [k, s, lim] of planes) {
+        const res = [];
+        for (let i = 0; i < poly.length; i++) {
+          const p = poly[i], q = poly[(i + 1) % poly.length], pin = s * p[k] >= s * lim, qin = s * q[k] >= s * lim;
+          if (pin) res.push(p);
+          if (pin !== qin) { const f = (lim - p[k]) / (q[k] - p[k]); res.push(p.map((x, j) => x + (q[j] - x) * f)); }
+        }
+        poly = res;
+        if (poly.length < 3) break;
+      }
+      if (poly.length < 3) continue;
+      const pts = poly.map((p) => {
+        const w = o.clone().addScaledVector(ex, p[0]).addScaledVector(ey, p[1]).addScaledVector(ez, p[2]);
+        const nn = new THREE.Vector3(p[3], p[4], p[5]).normalize();
+        w.addScaledVector(fn, eps); // a hair off the surface
+        let u = (p[0] - x0) / (x1 - x0);
+        if (facing < 0) u = 1 - u; // seen from behind the plate: the right way round
+        return { w, nn, u, v: (p[1] - y0) / (y1 - y0) };
+      });
+      for (let i = 1; i + 1 < pts.length; i++) for (const p of [pts[0], pts[i], pts[i + 1]]) {
+        pos.push(p.w.x, p.w.y, p.w.z); nrm.push(p.nn.x, p.nn.y, p.nn.z); uv.push(p.u, p.v);
+      }
+    }
+  }
+  if (!pos.length) return null;
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geom.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return geom;
+}
+
+export class Decals {
+  constructor(app) {
+    this.app = app;
+    this.root = new THREE.Group();
+    this.root.name = 'Decals';
+    this.root.userData.decalRoot = true;
+    app.viewer.content.add(this.root);
+    this.results = new Map(); // plate → { mesh, key, t }
+    this._scan = 0;
+    app.viewer.onUpdate(() => this.update());
+  }
+
+  /** The selected image plate (one), or null. */
+  plateOf(sel) { return sel.length === 1 && sel[0]?.isMesh && sel[0].userData.imagePlate ? sel[0] : null; }
+
+  /** What a decal is projected onto: the shown meshes of the scene but plates that are decals and decals. */
+  targets() {
+    const out = [], scene = this.app.viewer.content;
+    scene.traverseVisible((o) => {
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.userData.noCollide || o.userData.decalPart || o.userData.boolHidden || o.userData.measure || o.userData.lookPart || o.userData.symPlane) return;
+      if (o.userData.decal?.on) return;
+      if (within(o, this.root)) return;
+      out.push(o);
+    });
+    return out;
+  }
+
+  /** Each frame: decals follow their plates and what they lie on; plates show see-through while selected. */
+  update(force = false) {
+    const app = this.app, scene = app.viewer.scene, now = performance.now();
+    if (now - this._scan > 600) { // plates that came another way (a duplicate, an undo, the session): live too
+      this._scan = now;
+      for (const e of app.models.entries) e.inner.traverse((o) => { if (o.userData.decal && !PLATES.has(o)) PLATES.add(o); });
+    }
+    const sel = app.tree?.selection || [];
+    let targets = null, collide = false;
+    for (const plate of [...PLATES]) {
+      const rec = plate.userData.decal, on = !!rec?.on && within(plate, scene);
+      let r = this.results.get(plate);
+      if (!on) { // a plate again
+        if (r) { this.root.remove(r.mesh); r.mesh?.geometry.dispose(); this.results.delete(plate); collide = true; }
+        const real = REAL.get(plate);
+        if (real) { plate.material = real; REAL.delete(plate); }
+        if (!within(plate, scene) || !rec) PLATES.delete(plate);
+        continue;
+      }
+      // the plate: see-through while selected, else hidden (it still takes clicks)
+      if (!plate.material?.userData?.decalStand) REAL.set(plate, plate.material);
+      const real = REAL.get(plate), want = standIn(real, sel.includes(plate) && !app.meshEdit ? 'ghost' : 'hidden');
+      if (plate.material !== want) plate.material = want;
+      // the decal: worked out again when the plate, its depth or what is under it moved or changed
+      targets ||= this.targets();
+      plate.updateWorldMatrix(true, false);
+      let key = `${rec.depth}|${plate.matrixWorld.elements.map((x) => x.toFixed(5)).join(',')}|${real.uuid}|${targets.length}`;
+      let h = 0;
+      for (const m of targets) { const e = m.matrixWorld.elements; h = (h * 31 + (m.geometry.attributes.position?.version || 0) + m.geometry.id * 7 + e[12] * 13 + e[13] * 17 + e[14] * 19 + e[0] + e[5] * 3 + e[10] * 5 + e[1] * 11) % 1e9; }
+      key += `|${h.toFixed(4)}`;
+      if (!r) this.results.set(plate, (r = { mesh: null, key: '', t: 0 }));
+      if (r.key !== key && (force || now - r.t > 120)) {
+        r.key = key; r.t = now;
+        let g = null;
+        try { g = decalGeometry(plate, rec.depth, targets); } catch (err) { console.warn('decal', err); }
+        if (r.mesh) { this.root.remove(r.mesh); r.mesh.geometry.dispose(); r.mesh.material.dispose(); r.mesh = null; }
+        if (g) {
+          const mat = real.clone();
+          mat.side = THREE.FrontSide; mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -4;
+          mat.transparent = true; mat.depthWrite = false; mat.alphaTest = Math.max(mat.alphaTest || 0, 0.01);
+          mat.userData = { ...real.userData, decalMat: true };
+          const m = new THREE.Mesh(g, mat);
+          m.name = `${plate.name} (decal)`;
+          m.renderOrder = 2;
+          m.userData = { decalPart: true, src: plate, noCollide: true };
+          m.matrixAutoUpdate = false;
+          this.root.add(m);
+          r.mesh = m;
+        }
+      }
+      if (r.mesh) {
+        this.root.updateWorldMatrix(true, false);
+        r.mesh.matrix.copy(this.root.matrixWorld).invert(); // (its points are in the world)
+        r.mesh.matrixWorldNeedsUpdate = true;
+        r.mesh.visible = isShown(plate, scene);
+      }
+    }
+    for (const [p, r] of [...this.results]) if (!PLATES.has(p)) { if (r.mesh) this.root.remove(r.mesh); this.results.delete(p); }
+    if (collide) app.scheduleColliderRebuild?.();
+  }
+
+  /** Object panel → Decal (an image plate selected). */
+  sectionHtml(sel) {
+    const p = this.plateOf(sel);
+    if (!p) return '';
+    const rec = p.userData.decal, on = !!rec?.on, d = rec?.depth ?? 0.25;
+    return `<div class="divider"></div><div class="section-title">Decal</div>
+      <div class="row"><label for="decal-on" title="Project the image onto the surfaces in front of and behind the plate, like a sticker — it follows the plate as you move, turn or size it">Decal on the surfaces</label><input id="decal-on" type="checkbox" class="switch" role="switch" data-decal-on${on ? ' checked' : ''}></div>
+      ${on ? `<div class="paint-row paint-sliders"><label title="How far in front of and behind the plate the image reaches, as a share of the plate's size — less: only the nearest surface (Shift: 5% steps)">Depth <input type="range" data-decal-depth min="0.02" max="1" step="0.01" value="${d}"><output>${Math.round(d * 100)}%</output></label></div>
+      <p class="muted decal-tip">Move, turn or size the plate (it shows see-through while selected): the decal follows. Shift: 5% steps.</p>` : ''}`;
+  }
+
+  bind(el, sel) {
+    const p = this.plateOf(sel);
+    if (!p) return;
+    const sw = el.querySelector('[data-decal-on]');
+    if (sw) sw.onchange = () => this.setOn(p, sw.checked);
+    const r = el.querySelector('[data-decal-depth]');
+    if (r) {
+      let start = null;
+      r.addEventListener('pointerdown', () => { start = p.userData.decal?.depth ?? 0.25; });
+      r.addEventListener('input', () => {
+        if (start == null) start = p.userData.decal?.depth ?? 0.25;
+        let v = +r.value;
+        if (shiftDown) { v = Math.max(0.05, Math.round(v / 0.05) * 0.05); r.value = v; }
+        p.userData.decal.depth = v; r.nextElementSibling.textContent = `${Math.round(v * 100)}%`;
+        this.update(true);
+      });
+      r.addEventListener('change', () => {
+        const was = start ?? p.userData.decal.depth, now = p.userData.decal.depth;
+        start = null;
+        if (was === now) return;
+        this.app.session.saveState();
+        const put = (v) => { p.userData.decal.depth = v; this.app.session.saveState(); this.update(true); this.app.renderSelection(); };
+        const undo = () => { put(was); this.app.toast('Decal depth undone', '', 1000); return () => { put(now); return undo; }; };
+        this.app.pushUndo({ undo });
+      });
+    }
+  }
+
+  /** The switch: the plate a decal or a plate again (one ⌘Z, kept with the session). */
+  setOn(p, on) {
+    const app = this.app, e = app.models.entryOf(p);
+    if (!e) return;
+    let rec = p.userData.decal;
+    if (!rec) { rec = { decal: app.layerPath(e, p), depth: 0.25, on: false }; e.deleted.push(rec); registerDecal(p, rec); }
+    PLATES.add(p);
+    const put = (v) => { rec.on = v; app.session.saveState(); this.update(true); app.scheduleColliderRebuild?.(); app.renderSelection(); };
+    put(on);
+    if (on && !this.results.get(p)?.mesh) app.toast('Decal: no surface within reach — move the plate onto one or raise Depth', 'warn', 2600);
+    else app.toast(on ? 'Decal on — move, turn or size the plate and it follows · ⌘Z undoes' : 'Decal off — a plate again', '', 2200);
+    const undo = () => { put(!on); app.toast(on ? 'Decal undone' : 'Decal back', '', 1000); return () => { put(on); return undo; }; };
+    app.pushUndo({ undo });
+  }
+}

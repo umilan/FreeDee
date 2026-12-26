@@ -1,5 +1,6 @@
 // Remembers the last loaded model(s), their adjustments and the viewpoint between visits.
 // Model files go to IndexedDB (they can be large); the small state goes to localStorage.
+import { registerDecal } from './decal.js';
 import * as THREE from 'three';
 import { duplicateNode } from './duplicate.js';
 import { makePrimitive, buildPrimitive, primParams, flipGeometry } from './primitives.js';
@@ -145,6 +146,7 @@ export function applyDeletedPaths(entry, paths = []) {
     }
     if (p?.bool != null) { if (replayBool(p, at)) entry.deleted.push(p); continue; } // Actions → Boolean: worked out again
     if (p?.boolg != null) { const g = at(p.boolg); if (g) { registerBoolGroup(g, p); entry.deleted.push(p); } continue; } // a live Boolean group
+    if (p?.decal != null) { const o = at(p.decal); if (o) { registerDecal(o, p); entry.deleted.push(p); } continue; } // an image plate as a decal
     if (p?.boolApply != null) { if (replayBoolApply(p, at)) entry.deleted.push(p); continue; } // its Apply
     if (p?.cut != null) { if (replayCut(p, at)) entry.deleted.push(p); continue; } // Actions → Cut
     if (p?.flip != null) { // Material → Flip normals: the mesh's faces turned inside out (on its own copy of the geometry)
