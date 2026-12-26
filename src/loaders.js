@@ -1,6 +1,7 @@
 // File gathering (drag & drop, folders, ZIP) and format dispatch.
 import { parseSvg } from './svgimport.js';
 import * as THREE from 'three';
+import { gifTexture } from './gifanim.js';
 import { unzipSync } from 'three/addons/libs/fflate.module.js';
 import { parseLAS, parseXYZ, finishPoints, fixSplatColors } from './pointclouds.js';
 import { settings } from './settings.js';
@@ -16,6 +17,10 @@ export const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'];
 
 /** An image as a 2D plate: standing upright, its real proportions, the longer side 1 m, seen from both sides. */
 async function imagePlate(name, buffer) {
+  if (/\.gif$/i.test(name)) { // an animated GIF: its frames play while walking (gifanim.js)
+    const tex = await gifTexture(buffer, basename(name));
+    if (tex) { tex.anisotropy = 8; return plateFromCanvas(name, tex.image, true, tex); }
+  }
   const blob = new Blob([buffer]);
   const bmp = await createImageBitmap(blob);
   const cv = document.createElement('canvas'); // a canvas: painting and saving work on it like on any texture
@@ -27,8 +32,7 @@ async function imagePlate(name, buffer) {
 }
 
 /** A plate showing a canvas (alpha: see-through where the picture is). */
-function plateFromCanvas(name, cv, alpha) {
-  const tex = new THREE.CanvasTexture(cv);
+function plateFromCanvas(name, cv, alpha, tex = new THREE.CanvasTexture(cv)) {
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.name = basename(name);
   const aspect = cv.width / cv.height, w = aspect >= 1 ? 1 : aspect, h = aspect >= 1 ? 1 / aspect : 1;
   const geom = new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0); // standing on its bottom edge

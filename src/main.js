@@ -90,6 +90,7 @@ import { planSave, chooseFile, saveEntry, saveFormat, planScene, saveScene } fro
 import { showSavePanel } from './savepanel.js';
 import { subdivideGeometry } from './subdivide.js';
 import { runBusy } from './busy.js';
+import { gifTexture, adoptGifClone, isGifTexture, tickGifs } from './gifanim.js';
 import { ObjectSymmetry, withMirrors } from './objsym.js';
 import { ToolDock } from './tooldock.js';
 import { PointSnap } from './snappoint.js';
@@ -309,6 +310,7 @@ class App {
 
     this.player.place(new THREE.Vector3(0, 0, 6));
     this.viewer.onUpdate((dt) => this.update(dt));
+    this.viewer.onUpdate((dt) => { if (tickGifs(dt, !this.mode.orbit)) this.viewer.requestRender?.(); }); // animated GIF textures: play while walking / flying
     this.loadFromQuery();
     if (isTouch) { $('#touch-ui').hidden = false; document.body.classList.add('touch'); }
     // opened from the Home Screen (iOS): the page's 100% stops short of the screen's bottom there — see .standalone in the CSS
@@ -3919,7 +3921,8 @@ class App {
       const file = input.files?.[0];
       if (!file) return;
       let tex;
-      try { tex = await new THREE.TextureLoader().loadAsync(URL.createObjectURL(file)); } catch { this.toast('Could not read that image', 'error', 3000); return; }
+      if (/\.gif$/i.test(file.name) || file.type === 'image/gif') tex = await gifTexture(await file.arrayBuffer(), file.name); // animated: plays while walking (gifanim.js)
+      if (!tex) try { tex = await new THREE.TextureLoader().loadAsync(URL.createObjectURL(file)); } catch { this.toast('Could not read that image', 'error', 3000); return; }
       tex.name = file.name;
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = this.viewer.renderer.capabilities.getMaxAnisotropy();
@@ -3929,6 +3932,7 @@ class App {
         if (!m || !('map' in m)) return m;
         if (made.has(m)) return made.get(m);
         const c = m.clone(), t = tex.clone();
+        adoptGifClone(t); // (an animated GIF: the copy plays too)
         const old = m.map;
         // keep how the old texture sat on the model (glTF / USD textures are not flipped)
         t.flipY = old ? old.flipY : !/^(glb|gltf|usd[azc]?)$/.test(e.formats?.[0] || '');
@@ -3950,7 +3954,7 @@ class App {
       });
       for (const e of entries) applyLooks(e);
       this.recordMaterial(sel, before, 'Replace texture');
-      this.toast(`Texture ${file.name} on ${n} object${n === 1 ? '' : 's'} — ⌘S saves it into the file (not kept after a reload)`, '', 3500);
+      this.toast(`Texture ${file.name} on ${n} object${n === 1 ? '' : 's'}${isGifTexture(tex) ? ' — animated: it plays while walking' : ''} — ⌘S saves it into the file (not kept after a reload)`, '', 3500);
       this.renderSelection();
     };
     input.click();
