@@ -5201,13 +5201,14 @@ class App {
     const steps = Math.min(12, Math.max(2, Math.ceil(move.length() / (this.player.radius * 0.5))));
     const sub = move.clone().divideScalar(steps);
     const jump = this._jump && !flying && !this.crouched; this._jump = false;
+    this.walkPhys.before(this.player); // (Poke's loose things: where you were, to push them by your move)
     for (let i = 0; i < steps; i++) {
       this.player.step(dt / steps, sub, {
         collider, fly: flying, noclip: this.mode.noclip || (flying && intent.sprint), groundY, // flying + Shift: through walls
         jump: jump && i === 0, jumpHeight: settings.jumpHeight * this.personScale,
       });
     }
-    this.walkPhys.step(dt, this.player); // loose things (Poke): fall, slide, get pushed
+    this.walkPhys.step(dt, this.player, this.mode.noclip || (flying && intent.sprint)); // loose things (Poke): fall, tip, get pushed
     if (this._drop && this.player.onGround) this._drop = null; // landed on the floor below
     // fell out of the world?
     if (this.groundY != null && this.player.feet.y < this.groundY - 200) { this.toast('Fell out of the world — respawning'); this.respawn(); }
