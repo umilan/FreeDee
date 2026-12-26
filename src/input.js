@@ -129,8 +129,8 @@ export class Input extends EventTarget {
         if (!e.repeat) this.emit('action', e.shiftKey ? 'viewPrev' : 'viewNext');
         return;
       }
-      // walking: 1–9 pick the walk bar's tools (the same again: no tool)
-      if (!e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && /^(Digit|Numpad)[1-9]$/.test(code) && document.body.classList.contains('walking')) {
+      // walking: 0–9 pick the walk bar's tools (0: Nothing; the same again: Nothing)
+      if (!e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && /^(Digit|Numpad)[0-9]$/.test(code) && document.body.classList.contains('walking')) {
         e.preventDefault();
         if (!e.repeat) this.emit('action', `walkTool${code.slice(-1)}`);
         return;

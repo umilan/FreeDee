@@ -382,7 +382,7 @@ class App {
       ]) mk(tb, id, ic, title).classList.add('me-only');
     }
     // Walk bar: shown instead of the bottom bar while walking or flying — two small boards:
-    // [× Esc]  [select · measure · paint]
+    // [× Esc]  [nothing · select · measure · paint]
     const wb = $('#walkbar');
     const board = (label) => { const d = document.createElement('div'); d.className = 'mini-bar'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', label); wb.appendChild(d); return d; };
     const exit = document.createElement('button');
@@ -393,11 +393,12 @@ class App {
     board('Exit').appendChild(exit);
     // tools (select · measure · paint)
     const tools = board('Tools');
-    // 1–9 pick them in order; the same number again: no tool (just walking — clicks select nothing)
-    [['walkPick', 'pick', 'Select (V, 1) — click an object to select it and leave walk mode'],
+    // 0–9 pick them in order (Nothing is 0, the default); the same number again: Nothing
+    [['walkNone', 'none', 'Nothing (0) — just walking: clicks only look around, nothing gets selected'],
+      ['walkPick', 'pick', 'Select (V, 1) — click an object to select it and leave walk mode'],
       ['walkMeasure', 'measure', 'Measure (M, 2) — click to place points; every two make a dimension line'],
       ['walkPaint', 'brush', 'Paint (B, 3) — hold the mouse button to spray at the crosshair'],
-    ].forEach(([id, ic, title], i) => { const b = mk(tools, id, ic, title); b.insertAdjacentHTML('beforeend', `<kbd class="wk-num">${i + 1}</kbd>`); });
+    ].forEach(([id, ic, title], i) => { const b = mk(tools, id, ic, title); b.insertAdjacentHTML('beforeend', `<kbd class="wk-num">${i}</kbd>`); });
     // the mode switch (edit · walk · fly) is in the view controls, top right
     // Panel toggles: floating next to each panel (bottom corners of the view; top corners on touch)
     for (const [id, ic, title, side] of [['panelL', 'panelLeft', 'Show / hide the layers panel (T)', 'left'], ['panelR', 'panelRight', 'Show / hide the properties panel (Shift+P)', 'right']]) {
@@ -490,10 +491,11 @@ class App {
       case 'measure': this.setTool('measure'); break;
       // the brushes (paint, simplify) carry over into walk / fly; other tools end
       case 'walk': if (this.mode.orbit && !this.brushTool) this.setTool(null); this.setMode('walk'); break;
-      case 'walkPick': this.walkNoTool = !this.tool && !this.walkNoTool; this.setTool(null); break; // lit again: no tool
-      case 'walkMeasure': this.setTool(this.tool === 'measure' ? null : 'measure'); break;
+      case 'walkNone': this.walkNoTool = true; this.setTool(null); break; // Nothing: just walking
+      case 'walkPick': this.walkNoTool = !this.tool && !this.walkNoTool; this.setTool(null); break; // lit again: Nothing
+      case 'walkMeasure': if (this.tool === 'measure') { this.walkNoTool = true; this.setTool(null); } else this.setTool('measure'); break; // off: Nothing
       case 'paint': this.setTool('paint'); break;
-      case 'walkPaint': this.setTool(this.tool === 'paint' ? null : 'paint'); break;
+      case 'walkPaint': if (this.tool === 'paint') { this.walkNoTool = true; this.setTool(null); } else this.setTool('paint'); break; // off: Nothing
       case 'simplify': this.setTool('simplify'); break;
       case 'vsel': this.setTool('vsel'); break;
       case 'mapFold': this.foldMapCtrls(!settings.mapFolded); break;
@@ -955,7 +957,7 @@ class App {
   }
 
   setMode(m) {
-    if (m === 'orbit') this.walkNoTool = false; // the next walk starts with Select again
+    if (m !== 'orbit' && this.mode.orbit) this.walkNoTool = true; // a walk starts with Nothing (0): clicks only look around
     this._drop = null;
     if (!this.models.entries.length) return;
     if (m !== 'orbit' && this.meshEdit) this.exitMeshEdit(); // walking / flying ends mesh editing
@@ -1515,6 +1517,7 @@ class App {
       if (id === 'walkPaint') on = this.tool === 'paint';
       if (id === 'edit' || id === 'walk' || id === 'fly') on = id === modeId;
       if (id === 'walkPick') on = !this.tool && !this.walkNoTool;
+      if (id === 'walkNone') on = !this.tool && !!this.walkNoTool;
       if (id === 'walkMeasure') on = this.tool === 'measure';
       if (id === 'pegman') on = !!this.pegman?.armed || !this.mode.orbit; // armed, or walking / flying
       if (id === 'mePick') on = !this.tool || this.tool === 'vsel';
@@ -4315,10 +4318,11 @@ class App {
           break;
         }
         case 'expandLayers': this.tree.expandAll(); break;
-        case 'walkTool1': case 'walkTool2': case 'walkTool3': case 'walkTool4': case 'walkTool5': case 'walkTool6': case 'walkTool7': case 'walkTool8': case 'walkTool9': {
-          const btns = [...document.querySelectorAll('#walkbar .mini-bar[aria-label="Tools"] .icon-btn')], b = btns[+a.slice(-1) - 1];
+        case 'walkTool0': case 'walkTool1': case 'walkTool2': case 'walkTool3': case 'walkTool4': case 'walkTool5': case 'walkTool6': case 'walkTool7': case 'walkTool8': case 'walkTool9': {
+          const btns = [...document.querySelectorAll('#walkbar .mini-bar[aria-label="Tools"] .icon-btn')], b = btns[+a.slice(-1)]; // Nothing is 0
           if (!b) break;
           if (b.classList.contains('on')) { this.walkNoTool = true; this.setTool(null); this.toast('No tool — just walking', '', 900); } // the same number again: off
+          else if (b.dataset.id === 'walkNone') { this.walkNoTool = true; this.setTool(null); }
           else if (b.dataset.id === 'walkPick') { this.walkNoTool = false; this.setTool(null); }
           else { this.walkNoTool = false; this.toolbarAction(b.dataset.id); }
           this.updateToolbarState();
