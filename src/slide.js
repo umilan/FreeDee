@@ -1,12 +1,13 @@
 // Slide (mesh edit): a copy of an edge slides into one of the two faces beside it, splitting that face in two —
 // no ring of new faces round the mesh, just one new edge. The new edge's ends run along the face's two sides that
 // meet the edge (the same share of each side); the faces on the far side of those sides take the new point into
-// their side (no gaps). Drag the dot on the edge one way or the other: into either face. Release keeps it (one ⌘Z),
+// their side (no gaps). Drag the dot on the edge one way or the other: into either face; Shift: the gizmo's steps. Release keeps it (one ⌘Z),
 // Esc takes it back; the new edge stays selected.
 import * as THREE from 'three';
 import { quadInfo, quadOfTriangle } from './primitives.js';
 import { geomState, setGeomState } from './geomstate.js';
-import { axisAt } from './meshops.js';
+import { axisAt, shiftStep } from './meshops.js';
+import { formatLen } from './scale.js';
 
 const ek = (a, b) => (a < b ? a * 4194304 + b : b * 4194304 + a);
 
@@ -187,10 +188,11 @@ export function slideEdge(app, drag, opts) {
   const tip = document.createElement('div');
   tip.className = 'gizmo-tip';
   document.body.appendChild(tip);
-  const show = (x, y) => { tip.innerHTML = `<span class="gt-note">Slide</span><span class="gt-item">${Math.round(st.t * 100)}%</span><span class="gt-note">either way: into either face · release · Esc</span>`; tip.style.left = `${x + 16}px`; tip.style.top = `${y + 16}px`; };
+  const show = (x, y) => { tip.innerHTML = `<span class="gt-note">Slide</span><span class="gt-item">${Math.round(st.t * 100)}%</span><span class="gt-note">either way: into either face · Shift: steps of ${formatLen(shiftStep(app))} · release · Esc</span>`; tip.style.left = `${x + 16}px`; tip.style.top = `${y + 16}px`; };
   show(drag.clientX, drag.clientY);
   const move = (e) => {
-    const s = axisAt(app, opts.axis, e.clientX, e.clientY) - t0;
+    let s = axisAt(app, opts.axis, e.clientX, e.clientY) - t0;
+    if (e.shiftKey) { const step = shiftStep(app); s = Math.round(s / step) * step; } // Shift: the gizmo's step (distance from the edge)
     const side = sides.find((x) => Math.sign(x.reach) === Math.sign(s) && Math.abs(x.reach) > 1e-9) || null;
     if (side !== st.side) {
       st.side = side;

@@ -356,7 +356,7 @@ export class VertexSelect {
       <div class="paint-row vsel-op-head">
         <span class="vsel-op-name">${icon(O[2])}<b>${O[1]}</b>${O[3] ? `<kbd>${O[3]}</kbd>` : ''}</span>
       </div>
-      <div class="vsel-op-hint">${O[4]}${op === 'draw' ? ' · Shift: sides at 15° steps (Free)' : op !== 'sculpt' && op !== 'slide' ? ` · Shift: steps of ${step}` : ''}</div>
+      <div class="vsel-op-hint">${O[4]}${op === 'draw' ? ' · Shift: sides at 15° steps (Free)' : op !== 'sculpt' ? ` · Shift: steps of ${step}` : ''}</div>
       ${op === 'sculpt' || this.docked ? '' : `<div class="paint-row"><span class="vsel-count">${this.countLabel()}</span></div>`}
       ${body}
       <div class="vs-sec vs-sym">${symHtml(undefined, this, false)}</div>`; // Symmetry (the bar's button): its axis and offset while on

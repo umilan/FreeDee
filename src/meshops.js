@@ -13,7 +13,7 @@ import { rebuildPolygons } from './polyrebuild.js';
 import { growOnce } from './grow.js';
 import { slideHandle, slideEdge } from './slide.js';
 /** The Shift step of a drag: the gizmo's (1 cm × the Shift step setting; Smart Shift: by the zoom). */
-const shiftStep = (app) => app.gizmo?.shiftStep?.() || 0.01 * (settings.shiftMult || 10);
+export const shiftStep = (app) => app.gizmo?.shiftStep?.() || 0.01 * (settings.shiftMult || 10);
 
 export { growOnce };
 import { sculptPress, sculptRing, sculptSign, updateSculptSymmetry } from './sculpt.js';
@@ -444,7 +444,7 @@ export function bindMeshTools(app) {
     const vs = app.vsel;
     if (!app.meshEdit || app.tool !== 'meshop' || vs._extrude || app.spacePan) return;
     const sculpting = settings.meshOp === 'sculpt';
-    if ((e.pointerType === 'mouse' && e.button !== 0) || e.metaKey || e.ctrlKey || (e.altKey && !sculpting) || (e.shiftKey && settings.meshOp !== 'draw' && !sculpting)) return;
+    if ((e.pointerType === 'mouse' && e.button !== 0) || e.metaKey || e.ctrlKey || (e.altKey && !sculpting) || (e.shiftKey && settings.meshOp !== 'draw' && !sculpting && !handle.hit(e.clientX, e.clientY))) return; // (Shift on a handle: its drag in steps; elsewhere Shift adds to the selection)
     if (sculpting) { // Sculpt: every press is a stroke (Shift: out, Alt: in)
       e.preventDefault(); e.stopImmediatePropagation();
       try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic */ }

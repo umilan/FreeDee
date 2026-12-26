@@ -189,8 +189,8 @@ export function shaperHtml(vs) {
     <div class="paint-row paint-sliders vsel-shaper">
       ${k === 'circle' ? `<label title="Corners around the circle">Segments <input type="range" data-fs="shaperSegs" min="5" max="64" step="1" value="${s.shaperSegs}"><output>${s.shaperSegs}</output></label>` : ''}
       ${k === 'ngon' ? `<label title="The polygon's sides">Sides <input type="range" data-fs="shaperSides" min="3" max="16" step="1" value="${s.shaperSides}"><output>${s.shaperSides}</output></label>` : ''}
-      <label title="How big: a share of the way from the face's middle to its nearest side">Size <input type="range" data-fs="shaperSize" min="0.05" max="0.95" step="0.01" value="${s.shaperSize}"><output>${Math.round(s.shaperSize * 100)}%</output></label>
-      <label title="Turn the shape in the face">Rotation <input type="range" data-fs="shaperRot" min="-180" max="180" step="1" value="${s.shaperRot}"><output>${s.shaperRot}°</output></label>
+      <label title="How big: a share of the way from the face's middle to its nearest side (Shift: 5% steps)">Size <input type="range" data-fs="shaperSize" min="0.05" max="0.95" step="0.01" value="${s.shaperSize}"><output>${Math.round(s.shaperSize * 100)}%</output></label>
+      <label title="Turn the shape in the face (Shift: 15° steps)">Rotation <input type="range" data-fs="shaperRot" min="-180" max="180" step="1" value="${s.shaperRot}"><output>${s.shaperRot}°</output></label>
     </div>`;
 }
 
@@ -216,6 +216,10 @@ export function makeShaper(vs) {
   return true;
 }
 
+let shiftDown = false; // (range sliders' input events carry no keys)
+for (const t of ['keydown', 'keyup']) window.addEventListener(t, (e) => { shiftDown = e.shiftKey; }, true);
+window.addEventListener('pointerdown', (e) => { shiftDown = e.shiftKey; }, true);
+
 /** Wire Face Shaper's settings: a setting changed right after re-makes the last shaping (the same ⌘Z). */
 export function bindShaper(vs, box) {
   const remake = () => {
@@ -232,7 +236,9 @@ export function bindShaper(vs, box) {
     const k = inp.dataset.fs;
     let raf = 0;
     inp.addEventListener('input', () => {
-      const val = +inp.value;
+      let val = +inp.value;
+      if (shiftDown && k === 'shaperRot') { val = Math.round(val / 15) * 15; inp.value = val; } // Shift: Rotation in 15° steps
+      if (shiftDown && k === 'shaperSize') { val = Math.round(val / 0.05) * 0.05; inp.value = val; } // Shift: Size in 5% steps
       setSetting(k, val);
       inp.nextElementSibling.textContent = k === 'shaperSize' ? `${Math.round(val * 100)}%` : k === 'shaperRot' ? `${val}°` : `${val}`;
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; vs._quiet = true; try { remake(); } finally { vs._quiet = false; } }); // the canvas follows the drag

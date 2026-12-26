@@ -30,6 +30,10 @@ editing 3D models in the browser. Start with [docs/README.md](docs/README.md); t
   `/** … */`. Put new features in their own module (like `annotate.js`, `sculpt.js`, `draw.js`) and wire them
   into `main.js` with a few lines — `main.js` is already too big.
 - Settings: a key in `DEFAULTS` with a comment (`freedee-settings` skill).
+- **Shift steps everything that moves or changes by dragging.** Every new drag, handle or slider that moves,
+  turns, scales or sizes something gets Shift steps: distances in the gizmo's step (`shiftStep(app)` in
+  `meshops.js`: 1 cm × Shift step, Smart Shift by the zoom), angles in 15°, shares in 5%. Shift held at the press
+  on a handle starts its drag too. Name the step in the tool's tip / hint.
 - UI: Figma-like (`freedee-panel-ui` skill) — 8 px grid, CSS variables, hover states, Lucide icons in `icons.js`.
 - Mesh edit tools: `freedee-mesh-tool` skill. Toolbar tools and menus: `freedee-toolbar-tool` skill.
 - Geometry that changes topology: snapshot with `geomState(geom)`, restore with `setGeomState` (`geomstate.js`),
