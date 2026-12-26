@@ -2203,3 +2203,41 @@ body.phone-up #tab-design.bar-under-head > :is(#rail-bar-tools, #rail-tools) { d
 #tab-design.dp-scene #design-scene > .divider:first-child { display: none; }
 #tab-design.dp-material:not(:has(#design-selection .mat-head))::before { content: 'Select an object to see its material.'; display: block; color: var(--text-muted); font-size: 12px; padding: 8px 0; }
 #tab-design.dp-design:has(#design-selection:empty):has(#design-models:empty)::before { content: 'Select an object to see its properties.'; display: block; color: var(--text-muted); font-size: 12px; padding: 8px 0; }
+/* Library (left panel): Sketchfab search, the token help and a grid of results */
+#library { display: flex; flex-direction: column; gap: 8px; padding-bottom: 16px; }
+.lib-search input { width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border-radius: 6px; border: var(--border); background: var(--surface-active); color: var(--text); font: inherit; }
+.lib-token-help { border: var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.45; background: var(--surface-hover); }
+.lib-token-help ol { margin: 6px 0 8px; padding-left: 18px; }
+.lib-token-help a { color: var(--accent); }
+.lib-token-help p { margin: 6px 0 0; font-size: 11px; }
+.lib-token-form { display: flex; gap: 6px; }
+.lib-token-form input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 6px; border: var(--border); background: var(--surface-active); color: var(--text); font: inherit; }
+.lib-token-ok { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.lib-token-ok svg { width: 14px; height: 14px; flex: none; color: var(--accent); }
+.lib-token-ok span { flex: 1; }
+.lib-status { font-size: 12px; }
+.lib-status:empty { display: none; }
+.lib-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lib-card { min-width: 0; border-radius: 8px; padding: 4px 4px 6px; cursor: grab; }
+.lib-card:hover { background: var(--surface-hover); }
+.lib-card[draggable="false"] { cursor: default; }
+.lib-card.busy { opacity: 0.6; }
+.lib-thumb { position: relative; aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; background: var(--surface-active); }
+.lib-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lib-thumb .icon-btn { position: absolute; top: 4px; width: 24px; height: 24px; background: rgba(20, 22, 26, 0.75); color: #fff; border-radius: 6px; }
+.lib-thumb .lib-add { right: 4px; } .lib-thumb .lib-open { left: 4px; opacity: 0; }
+.lib-card:hover .lib-open, body.tablet .lib-open { opacity: 1; }
+.lib-thumb .lib-add:not(:disabled):hover { background: var(--accent); }
+.lib-thumb .lib-add:disabled { opacity: 0.5; }
+.lib-name { font-size: 12px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-meta { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-more { display: flex; justify-content: center; }
+.lib-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: lib-spin 0.8s linear infinite; }
+@keyframes lib-spin { to { transform: rotate(360deg); } }
+/* three left tabs (Layers · Materials · Library); Layers' search · filter · … sit on the Layers tab's top row */
+.left-tabs { gap: 0; min-width: 0; }
+.left-tabs button { padding: 4px 6px; letter-spacing: 0.03em; }
+.file-sum { align-items: center; }
+.file-sum > .layer-head-btns { margin-left: auto; flex: none; gap: 0; }
+.file-sum > :is(#file-name, #file-meta) { overflow: hidden; text-overflow: ellipsis; }
+#file-meta { flex: 0 1 auto; min-width: 0; }

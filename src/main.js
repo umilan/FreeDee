@@ -1,4 +1,5 @@
 // FreeDee — app wiring: loading, walking, UI.
+import { Library } from './library.js';
 import { makeShaper } from './faceshaper.js';
 import { duplicateNode } from './duplicate.js';
 import { LIB, libSource, libSwatch } from './matlib.js';
@@ -264,7 +265,8 @@ class App {
     this.renderHelp();
     this.renderDesign();
     this.initPanels();
-    if (settings.leftTab === 'materials') this.setLeftTab('materials');
+    { const btns = $('#left-panel .layer-head-btns'), sum = $('#tab-layers .file-sum'); if (btns && sum) sum.appendChild(btns); } // (Layers' search · filter · … on its own top row: the header holds three tabs)
+    if (settings.leftTab === 'materials' || settings.leftTab === 'library') this.setLeftTab(settings.leftTab);
     this.updateHud();
 
     this.models.addEventListener('change', (e) => {
@@ -2912,7 +2914,7 @@ class App {
       this.objSym.adopt(entry); // a saved Symmetry (its Mirror plane marker): a Symmetry again
       const st = opts.state;
       // opened next to other models: it stands on the ground where the view points (pointing at the sky: under the camera)
-      if (!st && opts.keep && !opts.quiet && this.models.entries.length > 1) { entry.place = this.addPoint(entry); this.models.layout(); }
+      if (!st && opts.keep && !opts.quiet && this.models.entries.length > 1) { entry.place = opts.place || this.addPoint(entry); this.models.layout(); } // (place: where it was dropped — Library)
       if (st) {
         if (st.upAxis && st.upAxis !== entry.upAxis) { entry.upAxis = st.upAxis; this.models.applyOrientation(entry); }
         if (st.mpu > 0) entry.mpu = st.mpu;
@@ -3743,18 +3745,20 @@ class App {
     this.toggleRightTab(['design', 'settings', 'help'][n - 7]);
   }
 
-  /** Left panel: show the Layers or the Materials tab (remembered). */
+  /** Left panel: show the Layers, Materials or Library tab (remembered). */
   setLeftTab(tab) {
-    const mat = tab === 'materials';
-    $('#tab-layers').hidden = mat;
-    $('#tab-materials').hidden = !mat;
-    $('#left-panel .layer-head-btns').hidden = mat; // search, filter and … belong to Layers
+    if (!['layers', 'materials', 'library'].includes(tab)) tab = 'layers';
+    $('#tab-layers').hidden = tab !== 'layers';
+    $('#tab-materials').hidden = tab !== 'materials';
+    $('#tab-library').hidden = tab !== 'library';
+    $('#left-panel .layer-head-btns').hidden = tab !== 'layers'; // search, filter and … belong to Layers
     $('#left-panel .left-tabs').querySelectorAll('[data-ltab]').forEach((b) => {
-      const on = b.dataset.ltab === (mat ? 'materials' : 'layers');
+      const on = b.dataset.ltab === tab;
       b.classList.toggle('active', on); b.setAttribute('aria-selected', on);
     });
-    setSetting('leftTab', mat ? 'materials' : 'layers');
-    if (mat) this.materialsPanel.invalidate();
+    setSetting('leftTab', tab);
+    if (tab === 'materials') this.materialsPanel.invalidate();
+    if (tab === 'library') { this.library ||= new Library(this, $('#library')); this.library.shown(); } // (made when first opened: no search before)
   }
 
   /** What sel (and everything inside it) shows: its look and the file's material, for a material undo step. */

@@ -156,7 +156,7 @@ export const DEFAULTS = {
   rightPanel: true,
   bgColor: '',
   treeIndent: 8,         // px: Layers indent per level
-  leftTab: 'layers',     // left panel: 'layers' or 'materials'
+  leftTab: 'layers',     // left panel: 'layers', 'materials' or 'library' (Sketchfab search)
   matSort: 'name',       // Materials tab order: 'name', 'type' or 'count'
   matSortDir: 1,         // 1 ascending (A–Z, fewest first), -1 descending
   layersFilter: 'all',   // Layers filter: 'all', or the kinds listed (in their folders): 'measure,camera,light'
