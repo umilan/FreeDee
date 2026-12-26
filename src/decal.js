@@ -5,8 +5,10 @@
 // see-through while selected (to grab it), else it is hidden but still takes clicks (a click on the decal picks
 // it). Object panel → Decal (an image plate selected): the switch and Depth (Shift: 5% steps); each one ⌘Z, kept
 // with the session ({ decal } step). Surfaces turned away from the plate get the picture the right way round too.
-// On: All layers, or Only these — the layers it reaches, ticked one by one (rec.only: their keys, model:path).
+// On: All layers, or Only these — picked in the view (Pick in view: each click adds or takes off a layer; Esc ends),
+// shown as chips (rec.only: their keys, model:path).
 import * as THREE from 'three';
+import { icon } from './icons.js';
 
 const PLATES = new Set();          // plates that are (or were) decals
 const REAL = new WeakMap();        // plate → its own material while it stands in
@@ -235,18 +237,39 @@ export class Decals {
       <p class="muted decal-tip">Move, turn or size the plate (it shows see-through while selected): the decal follows. Shift: 5% steps.</p>` : ''}`;
   }
 
-  /** On: All layers / Only these, and the list of the layers within reach (ticked: the decal lies on them). */
+  /** On: All layers / Only these — the chosen layers as chips (× takes one off) and Pick: click layers in the view. */
   layersHtml(p) {
-    const rec = p.userData.decal, only = rec.only ? new Set(rec.only) : null;
-    const reach = this.results.get(p)?.reach || [], keys = new Map();
-    for (const m of reach) keys.set(this.keyOf(m), m);
-    if (only) for (const k of only) if (!keys.has(k)) { const m = this.objectOf(k); keys.set(k, m); }
+    const rec = p.userData.decal, only = rec.only || null, picking = this.app.decalPick === p;
     const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const name = (m) => (m ? m.name || m.parent?.name || 'Mesh' : 'A layer that is gone');
     const seg = (id, label, title) => `<button role="radio" aria-checked="${(id === 'only') === !!only}" class="${(id === 'only') === !!only ? 'active' : ''}" data-decal-mode="${id}" title="${title}">${label}</button>`;
+    const chips = (only || []).map((k) => { const m = this.objectOf(k), n = m ? m.name || m.parent?.name || 'Mesh' : 'A layer that is gone'; return `<span class="decal-chip${m ? '' : ' gone'}" title="${esc(n)}"><span>${esc(n)}</span><button type="button" class="icon-btn" data-decal-rm="${esc(k)}" title="Take ${esc(n)} off — the decal leaves it" aria-label="Remove ${esc(n)}">${icon('close')}</button></span>`; }).join('');
     return `<div class="paint-row"><span class="decal-l">On</span><div class="segmented paint-mode" role="radiogroup" aria-label="Decal on">
-        ${seg('all', 'All layers', 'Every surface within reach gets the decal')}${seg('only', 'Only these', 'Only the layers ticked below — the others under the plate stay clean')}</div></div>
-      ${only ? `<div class="decal-layers">${keys.size ? [...keys].map(([k, m]) => `<label class="simp-merge rp-row" title="${esc(name(m))}${m && !reach.includes(m) ? ' — out of reach now (move the plate or raise Depth)' : ''}"><input type="checkbox" data-decal-layer="${esc(k)}"${only.has(k) ? ' checked' : ''}><span${m && reach.includes(m) ? '' : ' class="muted"'}>${esc(name(m))}</span></label>`).join('') : '<p class="muted decal-tip">No layer within reach — move the plate onto a surface or raise Depth.</p>'}</div>` : ''}`;
+        ${seg('all', 'All layers', 'Every surface within reach gets the decal')}${seg('only', 'Only these', 'Only the layers you pick in the view — the others under the plate stay clean')}</div></div>
+      ${only ? `<div class="decal-chips">${chips || '<span class="muted decal-tip">No layer yet — pick them in the view.</span>'}</div>
+      <div class="paint-row"><button type="button" class="btn small${picking ? ' primary' : ''}" data-decal-pick aria-pressed="${picking}" title="${picking ? 'Done picking (Esc)' : 'Click layers in the view to add them (click one again: off) — as many as you like; Esc when done'}">${icon('pick')} ${picking ? 'Done picking' : 'Pick in view'}</button></div>` : ''}`;
+  }
+
+  /** Pick in view: clicks add / remove layers (p: the plate, or null to stop). The plate lets clicks through meanwhile. */
+  setPicking(p) {
+    const app = this.app, was = app.decalPick;
+    if (was === p) return;
+    if (was) { delete was.userData.noCollide; }
+    app.decalPick = p || null;
+    if (p) { p.userData.noCollide = true; if (!app.mode.orbit) app.setMode('orbit'); app.toast('Click the layers the decal goes on (again: off) · Esc when done', '', 2400); }
+    document.body.classList.toggle('decal-pick', !!p);
+    app.scheduleColliderRebuild?.();
+    app.updateHud(); app.renderSelection();
+  }
+
+  /** A click in the view while picking: the layer under it on or off. */
+  pickAt(o) {
+    const p = this.app.decalPick;
+    if (!p || !o?.isMesh || o === p || o.userData.decalPart) return;
+    const k = this.keyOf(o);
+    if (!k) return;
+    const cur = p.userData.decal.only || [], has = cur.includes(k);
+    this.setOnly(p, has ? cur.filter((x) => x !== k) : [...cur, k], has ? `Decal off ${o.name || 'layer'}` : `Decal on ${o.name || 'layer'}`);
+    this.app.toast(has ? `${o.name || 'Layer'} taken off` : `${o.name || 'Layer'} added`, '', 900);
   }
 
   /** The layer of a key (model number : layer path), or null. */
@@ -273,12 +296,14 @@ export class Decals {
     for (const b of el.querySelectorAll('[data-decal-mode]')) b.onclick = () => {
       const only = b.dataset.decalMode === 'only';
       if (only === !!p.userData.decal.only) return;
-      // Only these starts with the layers it lies on now: untick the ones to keep clean
-      this.setOnly(p, only ? (this.results.get(p)?.reach || []).map((m) => this.keyOf(m)) : null, only ? 'Decal: only these layers' : 'Decal: all layers');
+      // Only these starts empty, picking: click the layers in the view
+      this.setOnly(p, only ? [] : null, only ? 'Decal: only these layers' : 'Decal: all layers');
+      this.setPicking(only ? p : null);
     };
-    for (const c of el.querySelectorAll('[data-decal-layer]')) c.onchange = () => {
-      const k = c.dataset.decalLayer, cur = p.userData.decal.only || [];
-      this.setOnly(p, c.checked ? [...cur, k] : cur.filter((x) => x !== k), c.checked ? 'Decal layer on' : 'Decal layer off');
+    el.querySelector('[data-decal-pick]')?.addEventListener('click', () => this.setPicking(this.app.decalPick === p ? null : p));
+    for (const b of el.querySelectorAll('[data-decal-rm]')) b.onclick = () => {
+      const k = b.dataset.decalRm;
+      this.setOnly(p, (p.userData.decal.only || []).filter((x) => x !== k), 'Decal layer off');
     };
     const sw = el.querySelector('[data-decal-on]');
     if (sw) sw.onchange = () => this.setOn(p, sw.checked);
@@ -312,6 +337,7 @@ export class Decals {
     let rec = p.userData.decal;
     if (!rec) { rec = { decal: app.layerPath(e, p), depth: 0.25, on: false }; e.deleted.push(rec); registerDecal(p, rec); }
     PLATES.add(p);
+    if (!on) this.setPicking(null);
     const put = (v) => { rec.on = v; app.session.saveState(); this.update(true); app.scheduleColliderRebuild?.(); app.renderSelection(); };
     put(on);
     if (on && !this.results.get(p)?.mesh) app.toast('Decal: no surface within reach — move the plate onto one or raise Depth', 'warn', 2600);

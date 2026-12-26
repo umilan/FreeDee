@@ -1635,6 +1635,7 @@ class App {
     const hint = $('#hint');
     if (!hasContent) hint.hidden = true;
     else if (this.pegman?.armed) { hint.hidden = false; hint.innerHTML = `${isTouch ? 'Tap' : 'Click'} on the model where you want to stand · <b>Esc</b> to cancel`; }
+    else if (this.decalPick) { hint.hidden = false; hint.innerHTML = `${isTouch ? 'Tap' : 'Click'} the layers the decal goes on (again: off) · <b>Esc</b> when done`; }
     else if (this.matPick) { hint.hidden = false; hint.innerHTML = `${isTouch ? 'Tap' : 'Click'} an object to use its material · <b>Esc</b> to cancel`; }
     else if (this.mode.orbit) hint.hidden = true; // select mode: no hint over the view (see Help)
     else if (this.tool === 'pick') { hint.hidden = false; hint.innerHTML = `${isTouch ? 'Tap' : 'Click'} an object to select it`; }
@@ -3193,10 +3194,10 @@ class App {
       const walking = !this.mode.orbit;
       const pos = walking ? (this.input.locked || isTouch ? null : undefined) : this._mouse || undefined;
       if (pos !== undefined && !this.spacePan) {
-        const hit = this.pick(pos, { select: !this.matPick });
+        const hit = this.pick(pos, { select: !this.matPick && !this.decalPick });
         if (hit?.object) {
           // the single object (what a click selects there) while walking, with Cmd/Ctrl held, or while picking a material
-          const deep = walking || this._deep || this.matPick;
+          const deep = walking || this._deep || this.matPick || this.decalPick;
           target = deep ? hit.object : tree.pickTarget(hit.object);
         }
       }
@@ -4401,6 +4402,7 @@ class App {
           if (!$('#more-menu').hidden) this.showMoreMenu(false);
           else if (this.pegman.armed) this.pegman.setArmed(false);
           else if (this.matPick) this.setMatPick(false);
+          else if (this.decalPick) this.decals.setPicking(null);
           else if (this.meshEdit && this.vsel.applyAdjust()) { /* Apply: the adjusted action's settings close */ }
           else if (this.meshEdit && this.vsel.count) this.vsel.clear();
           else if (this.meshEdit) this.exitMeshEdit();
@@ -4458,7 +4460,7 @@ class App {
       const cancel = () => { if (lp) { clearTimeout(lp.timer); lp = null; } };
       cv.addEventListener('pointerdown', (e) => {
         cancel();
-        if (e.pointerType === 'mouse' || !e.isPrimary || !this.mode.orbit || this.tool || this.pegman.armed || this.matPick) return;
+        if (e.pointerType === 'mouse' || !e.isPrimary || !this.mode.orbit || this.tool || this.pegman.armed || this.matPick || this.decalPick) return;
         const at = { x: e.clientX, y: e.clientY };
         // Held on: one level deeper every second (the touch form of ⌘+click), until the object itself.
         // A press on an object with nothing deeper to reach fits it to the view (A), as before.
@@ -4520,6 +4522,11 @@ class App {
       }
       if (performance.now() - (this._longPressAt || 0) < 800) return; // the end of a long press (fit to view)
       if (this.pegman.armed) { this.pegman.dropAt(info.center ? null : info); return; }
+      if (this.decalPick) { // Decal → Pick in view: the layer under the click on or off (picking goes on)
+        const hit = this.pick(info.center ? null : info);
+        if (hit?.object) this.decals.pickAt(hit.object);
+        return;
+      }
       if (this.matPick) { // Pick material: take it from the object under the click (any depth)
         const hit = this.pick(info.center ? null : info);
         if (hit?.object?.isMesh) { this.applyPickedMaterial(hit.object); this.setMatPick(false); }
