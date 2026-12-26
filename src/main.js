@@ -2,6 +2,7 @@
 import { setSvgChooser, askSvg } from './svgimport.js';
 import { PaintSave } from './paintsave.js';
 import { TexSave, putTexture } from './texsave.js';
+import { WalkPhysics } from './walkphys.js';
 import { Decals } from './decal.js';
 import { openRepair as openRepairPanel } from './repair.js';
 import { Library } from './library.js';
@@ -264,6 +265,7 @@ class App {
     this.projects = new Projects(this); // every drop / open / New file: a new project, the open one put aside
     this.meshSave = new MeshSave(this); // mesh edits kept with the session
     setSvgChooser((name) => { this.input.exitLock?.(); return askSvg(name); }, () => !!this.session?.restoring); // opening an .svg: Shapes or Decal (a reload: as it came in)
+    this.walkPhys = new WalkPhysics(this); // walk mode's Poke: loose things fall and get pushed (back in place after the walk)
     this.texSave = new TexSave(this); // textures chosen with Replace texture (GIFs too) kept with the session
     this.paintSave = new PaintSave(this); // paint (brush strokes, baked decals) kept with the session
     // remember whether the last click was in a panel / tool bar (then A = fit view) or in the 3D view
@@ -403,6 +405,7 @@ class App {
       ['walkPick', 'pick', 'Select (V, 1) — click an object to select it and leave walk mode'],
       ['walkMeasure', 'measure', 'Measure (M, 2) — click to place points; every two make a dimension line'],
       ['walkPaint', 'brush', 'Paint (B, 3) — hold the mouse button to spray at the crosshair'],
+      ['walkPoke', 'poke', 'Poke (4) — click a thing to make it loose: it falls to the floor, and you push loose things by walking into them (by weight). They go back when you leave walk mode'],
     ].forEach(([id, ic, title], i) => { const b = mk(tools, id, ic, title); b.insertAdjacentHTML('beforeend', `<kbd class="wk-num">${i}</kbd>`); });
     // the mode switch (edit · walk · fly) is in the view controls, top right
     // Panel toggles: floating next to each panel (bottom corners of the view; top corners on touch)
@@ -496,8 +499,9 @@ class App {
       case 'measure': this.setTool('measure'); break;
       // the brushes (paint, simplify) carry over into walk / fly; other tools end
       case 'walk': if (this.mode.orbit && !this.brushTool) this.setTool(null); this.setMode('walk'); break;
-      case 'walkNone': this.walkNoTool = true; this.setTool(null); break; // Nothing: just walking
-      case 'walkPick': this.walkNoTool = !this.tool && !this.walkNoTool; this.setTool(null); break; // lit again: Nothing
+      case 'walkNone': this.walkNoTool = true; this.walkPoke = false; this.setTool(null); break; // Nothing: just walking
+      case 'walkPick': this.walkNoTool = !this.tool && !this.walkNoTool && !this.walkPoke; this.walkPoke = false; this.setTool(null); break; // lit again: Nothing
+      case 'walkPoke': { const on = !this.tool && this.walkPoke; this.setTool(null); this.walkPoke = !on; this.walkNoTool = on; break; } // lit again: Nothing
       case 'walkMeasure': if (this.tool === 'measure') { this.walkNoTool = true; this.setTool(null); } else this.setTool('measure'); break; // off: Nothing
       case 'paint': this.setTool('paint'); break;
       case 'walkPaint': if (this.tool === 'paint') { this.walkNoTool = true; this.setTool(null); } else this.setTool('paint'); break; // off: Nothing
@@ -962,7 +966,7 @@ class App {
   }
 
   setMode(m) {
-    if (m !== 'orbit' && this.mode.orbit) this.walkNoTool = true; // a walk starts with Nothing (0): clicks only look around
+    if (m !== 'orbit' && this.mode.orbit) { this.walkNoTool = true; this.walkPoke = false; } // a walk starts with Nothing (0): clicks only look around
     this._drop = null;
     if (!this.models.entries.length) return;
     if (m !== 'orbit' && this.meshEdit) this.exitMeshEdit(); // walking / flying ends mesh editing
@@ -1521,8 +1525,9 @@ class App {
       if (id === 'pick' && toolId === 'osel' && b.classList.contains('norm-only')) on = true; // Select hosts the area selections
       if (id === 'walkPaint') on = this.tool === 'paint';
       if (id === 'edit' || id === 'walk' || id === 'fly') on = id === modeId;
-      if (id === 'walkPick') on = !this.tool && !this.walkNoTool;
-      if (id === 'walkNone') on = !this.tool && !!this.walkNoTool;
+      if (id === 'walkPick') on = !this.tool && !this.walkNoTool && !this.walkPoke;
+      if (id === 'walkNone') on = !this.tool && !!this.walkNoTool && !this.walkPoke;
+      if (id === 'walkPoke') on = !this.tool && !!this.walkPoke;
       if (id === 'walkMeasure') on = this.tool === 'measure';
       if (id === 'pegman') on = !!this.pegman?.armed || !this.mode.orbit; // armed, or walking / flying
       if (id === 'mePick') on = !this.tool || this.tool === 'vsel';
@@ -3215,12 +3220,22 @@ class App {
         const hit = this.pick(pos, { select: !this.matPick && !this.decalPick });
         if (hit?.object) {
           // the single object (what a click selects there) while walking, with Cmd/Ctrl held, or while picking a material
-          const deep = walking || this._deep || this.matPick || this.decalPick;
-          target = deep ? hit.object : tree.pickTarget(hit.object);
+          const deep = (walking && !this.walkPoke) || this._deep || this.matPick || this.decalPick;
+          target = walking && this.walkPoke && !this.tool ? this.pokeTarget(hit.object, this._deep) : deep ? hit.object : tree.pickTarget(hit.object);
         }
       }
     }
     if (target || this._viewHover) { tree.setHover(target); this._viewHover = !!target; }
+  }
+
+  /** What Poke takes: the layer a click picks (a whole chair, not one leg); ⌘: the single part. A whole model
+   *  (its file) is too much — then the layer just inside it. */
+  pokeTarget(obj, deep) {
+    if (deep) return obj;
+    let t = this.tree.pickTarget(obj);
+    const e = this.models.entryOf(obj);
+    if (e && (t === e.wrapper || t === e.orient || t === e.inner)) { t = obj; while (t.parent && t.parent !== e.inner) t = t.parent; }
+    return t;
   }
 
   /** Walking / flying with the walk bar's Nothing (0): no hovering, no selecting, no outlines — just walking. */
@@ -3962,6 +3977,7 @@ class App {
   }
 
   setOrbit(on, frame = true) {
+    if (on) this.walkPhys?.reset(); // leaving walk mode: loose things back in place
     if (!on) { this.viewer.setOrtho(false); this.orthoDir = this.orthoNext = null; } // walking: always perspective
     const cam = this.viewer.camera;
     const was = this.mode.orbit;
@@ -4268,7 +4284,7 @@ class App {
   get brushTool() { return this.tool === 'paint' || this.tool === 'simplify'; }
 
   setTool(t) {
-    if (t) this.walkNoTool = false;
+    if (t) { this.walkNoTool = false; this.walkPoke = false; }
     this.cancelDraw?.();
     if (this.meshEdit && t === 'paint') { this.toast('Paint works outside mesh edit — finish editing first (Esc)', '', 1800); return; }
     if (this.meshEdit && t && t !== 'simplify' && t !== 'vsel' && t !== 'meshop') { this.toast('Finish editing the mesh first (Esc)', '', 1500); return; }
@@ -4326,9 +4342,9 @@ class App {
         case 'walkTool0': case 'walkTool1': case 'walkTool2': case 'walkTool3': case 'walkTool4': case 'walkTool5': case 'walkTool6': case 'walkTool7': case 'walkTool8': case 'walkTool9': {
           const btns = [...document.querySelectorAll('#walkbar .mini-bar[aria-label="Tools"] .icon-btn')], b = btns[+a.slice(-1)]; // Nothing is 0
           if (!b) break;
-          if (b.classList.contains('on')) { this.walkNoTool = true; this.setTool(null); this.toast('No tool — just walking', '', 900); } // the same number again: off
-          else if (b.dataset.id === 'walkNone') { this.walkNoTool = true; this.setTool(null); }
-          else if (b.dataset.id === 'walkPick') { this.walkNoTool = false; this.setTool(null); }
+          if (b.classList.contains('on')) { this.walkNoTool = true; this.walkPoke = false; this.setTool(null); this.toast('No tool — just walking', '', 900); } // the same number again: off
+          else if (b.dataset.id === 'walkNone') { this.walkNoTool = true; this.walkPoke = false; this.setTool(null); }
+          else if (b.dataset.id === 'walkPick') { this.walkNoTool = false; this.walkPoke = false; this.setTool(null); }
           else { this.walkNoTool = false; this.toolbarAction(b.dataset.id); }
           this.updateToolbarState();
           break;
@@ -4595,6 +4611,7 @@ class App {
       const noTool = !this.tool && this.walkNoTool; // no tool (the same number again): clicks only look around
       const hitW = this.pick(info.center ? null : info, { select: this.tool !== 'measure' && this.tool !== 'annotate' && !noTool });
       if (aimed && hitW && noTool) return;
+      if (aimed && this.walkPoke && !this.tool) { if (hitW) this.walkPhys.poke(this.pokeTarget(hitW.object, info.meta), hitW); return; } // Poke (4): it falls
       if (aimed && hitW) {
         if (this.tool === 'annotate') { this.input.exitLock?.(); this.annotate.add(hitW); }
         else if (this.tool === 'measure') this.measure.add(hitW);
@@ -5190,6 +5207,7 @@ class App {
         jump: jump && i === 0, jumpHeight: settings.jumpHeight * this.personScale,
       });
     }
+    this.walkPhys.step(dt, this.player); // loose things (Poke): fall, slide, get pushed
     if (this._drop && this.player.onGround) this._drop = null; // landed on the floor below
     // fell out of the world?
     if (this.groundY != null && this.player.feet.y < this.groundY - 200) { this.toast('Fell out of the world — respawning'); this.respawn(); }
