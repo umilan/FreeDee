@@ -258,7 +258,7 @@ export class Session {
           }
         }
       }
-      const list = sources.filter((s) => !s.tooBig).map((s) => ({ id: s.id, kind: s.kind, url: s.url, name: s.name }));
+      const list = sources.filter((s) => !s.tooBig).map((s) => ({ id: s.id, kind: s.kind, url: s.url, name: s.name, ...(s.bare ? { bare: true } : {}) })); // (bare: a new empty scene's shapes straight in it)
       // everything closed: keep what was open as "recent", so the start screen can reopen it
       let recent = (await idbGet('recent')) || [];
       if (!list.length) {

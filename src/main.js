@@ -828,8 +828,9 @@ class App {
   async newScene(opts = {}) {
     const object = new THREE.Group();
     object.name = 'Scene';
-    const source = opts.source || { kind: 'scene', id: newSourceId(), name: 'Scene' };
-    const ok = await this.addResults([{ object, name: 'Scene', format: 'scene', meta: { mpu: 1, mpuSource: 'new scene (metres)', mpuConfidence: 'high' } }], 'Scene', { ...opts, source });
+    // bare (v0.469): shapes go straight in the scene, and its row is not listed — Layers shows just the shapes (older sessions: as they were)
+    const source = opts.source || { kind: 'scene', id: newSourceId(), name: 'Scene', bare: true };
+    const ok = await this.addResults([{ object, name: 'Scene', format: 'scene', bare: !!source.bare, meta: { mpu: 1, mpuSource: 'new scene (metres)', mpuConfidence: 'high' } }], 'Scene', { ...opts, source });
     this.doneLoading();
     return ok;
   }
@@ -2895,6 +2896,7 @@ class App {
       entry = this.models.addEntry(results, name);
       if (!entry) { restoreOld(); return false; }
       entry.source = opts.source || null;
+      if (opts.source?.bare && opts.state?.flat !== false) entry.flat = true; // (a new empty scene: no row of its own in Layers, unless shown again with ⇧⌘G)
       this.objSym.adopt(entry); // a saved Symmetry (its Mirror plane marker): a Symmetry again
       const st = opts.state;
       // opened next to other models: it stands on the ground where the view points (pointing at the sky: under the camera)

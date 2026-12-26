@@ -41,6 +41,7 @@ export class ModelManager extends EventTarget {
     wrapper.add(orient); orient.add(inner);
     wrapper.name = name;
     for (const r of ok) {
+      if (r.bare) { for (const c of [...r.object.children]) inner.add(c); continue; } // (a new empty scene: its shapes straight in it, no group of its own)
       if (!r.object.name) r.object.name = r.name;
       if (ok.length > 1 || r.object.isMesh || r.object.isPoints) {
         const holder = new THREE.Group();
