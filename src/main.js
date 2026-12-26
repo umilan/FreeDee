@@ -1,4 +1,5 @@
 // FreeDee — app wiring: loading, walking, UI.
+import { openRepair as openRepairPanel } from './repair.js';
 import { Library } from './library.js';
 import { makeShaper } from './faceshaper.js';
 import { duplicateNode } from './duplicate.js';
@@ -2043,6 +2044,7 @@ class App {
         <button class="btn small primary" data-s="fit" title="Fit in view and orbit around it (A)">Fit (A)</button>
         ${dis(meshes, `<button class="btn small" data-s="sameMat" title="Select every object that uses the same material as the selection (same material, or same material name)">Select same material</button>`)}
         ${dis(meshes && !this.meshEdit, `<div class="btn-group" role="group" aria-label="Subdivide"><button class="btn small" data-s="subdiv" title="Split every face of the selected meshes into quads (a quad into 4, a triangle into 3) — the shape stays as it is. Again: finer">Subdivide</button><button class="btn small" data-s="subsmooth" title="Split every face into quads and round the shape (Catmull-Clark) — a cube becomes a rounded box. Again: smoother">Smooth</button></div>`)}
+        ${dis(meshes && !this.meshEdit && sel.length === 1, `<button class="btn small" data-s="repair" title="Repair mesh: find what is broken — points not joined, broken triangles, flipped faces (dark patches), holes, loose pieces — and fix it (opens mesh edit with its rows)">${icon('wrench')} Repair</button>`)}
       </div>${this.objSym.linkHtml(sel)}${this.objSym.sectionHtml(sel)}${this.liveBool.sectionHtml(sel)}${this.boolTool.sectionHtml(sel)}`;
     this.bindLookRows(el, sel);
     this.bindAdjustRows(el, sel);
@@ -2056,6 +2058,7 @@ class App {
     this.bindMaterialRow(el, sel);
     el.querySelector('[data-s="replaceTex"]')?.addEventListener('click', () => this.replaceTexture(sel));
     el.querySelector('[data-s="subdiv"]')?.addEventListener('click', () => this.subdivide(sel, false));
+    el.querySelector('[data-s="repair"]')?.addEventListener('click', () => this.repairMesh(sel[0]));
     this.objSym.bind(el, sel);
     this.liveBool.bind(el, sel);
     this.boolTool.bind(el);
@@ -3982,6 +3985,15 @@ class App {
   // ------------------------------------------------------------------ mesh edit
   /** Edit one mesh (double-click it in the layers): the bar holds only select · paint · simplify, the brushes
    *  work on this mesh only, and its wireframe shows over the texture. Esc / × finishes. */
+  /** Object Actions → Repair: mesh edit on the mesh with Repair mesh's panel open. */
+  repairMesh(obj) {
+    let mesh = obj?.isMesh ? obj : null;
+    obj?.traverse?.((o) => { if (!mesh && o.isMesh) mesh = o; });
+    if (!mesh) return;
+    this.enterMeshEdit(mesh); this.vsel.syncMesh?.();
+    openRepairPanel(this.vsel);
+  }
+
   enterMeshEdit(mesh) {
     if (!mesh?.isMesh) return;
     if (this.meshEdit) this.exitMeshEdit(false);

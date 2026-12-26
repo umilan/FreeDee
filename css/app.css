@@ -2241,3 +2241,15 @@ body.phone-up #tab-design.bar-under-head > :is(#rail-bar-tools, #rail-tools) { d
 .file-sum > .layer-head-btns { margin-left: auto; flex: none; gap: 0; }
 .file-sum > :is(#file-name, #file-meta) { overflow: hidden; text-overflow: ellipsis; }
 #file-meta { flex: 0 1 auto; min-width: 0; }
+/* Repair mesh (mesh edit panel): a row per problem with its count */
+.rp-list { display: flex; flex-direction: column; gap: 2px; padding: 0 0 4px; }
+.rp-row { display: flex; align-items: center; gap: 8px; font-size: 12px; min-height: 24px; }
+.rp-row span { flex: 1; }
+.rp-row b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+.rp-row:not(.rp-ok) b { color: #f2a33a; }
+.rp-row.rp-ok { color: var(--text-dim); }
+.rp-row.rp-ok b { color: var(--text-dim); font-weight: 400; }
+.rp-info { font-size: 11px; }
+.rp-done { font-size: 12px; color: var(--accent); }
+.rp-btns { justify-content: flex-end; gap: 8px; }
+.rp-row span { order: 1; } .rp-row b { order: 2; } .rp-row input { order: 3; }

@@ -118,6 +118,11 @@ export const DEFAULTS = {
   vselSize: 24,          // select points: brush radius, screen px
   vselThrough: false,    // select points: also the hidden ones (behind the surface)
   vselWeld: 0.4,
+  repairWeld: true,      // mesh edit → Repair mesh: merge near-duplicate points (faces that should join)
+  repairClean: true,     // Repair mesh: remove zero-area and doubled triangles
+  repairFlip: true,      // Repair mesh: turn flipped faces the way of their neighbours, each piece outward
+  repairHoles: true,     // Repair mesh: fill holes (not the border of an open sheet or scan)
+  repairLoose: false,    // Repair mesh: remove small loose pieces (under 1% of the faces each)
   shaperShape: 'circle',  // mesh edit → Face Shaper: the shape in the middle of each selected face (circle · square · ngon)
   shaperSegs: 16,        // Face Shaper: corners around the circle
   shaperSides: 6,        // Face Shaper: an N-gon's sides

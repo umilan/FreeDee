@@ -26,6 +26,7 @@ import { capHoles } from './caps.js';
 import { loopButton, loopHtml, bindLoop } from './loopsel.js';
 import { bridgeHtml, bindBridge, makeBridge } from './bridge.js';
 import { shaperHtml, bindShaper } from './faceshaper.js';
+import { openRepair, repairHtml, bindRepair } from './repair.js';
 import { areaSelect, visTest } from './areasel.js';
 import { applyElems, invertElems, faceMask, edgeTest, elemSnapshot, elemRestore, elemSame, elemDeleteTest } from './elemsel.js';
 
@@ -220,6 +221,8 @@ export class VertexSelect {
         <label class="simp-merge" title="Merge the crowded points of the flattened patch to the spacing around it"><input type="checkbox" data-c="vselThin"${s.vselThin ? ' checked' : ''}> Thin</label>
         <label class="simp-merge" title="Repaint the patch with the texture of the ground beside it"><input type="checkbox" data-c="vselTex"${s.vselTex ? ' checked' : ''}> Texture</label>
       </div>` };
+    const rp = repairHtml(this);
+    if (rp) return { id: 'repair', title: 'Repair mesh', body: rp };
     const fs = shaperHtml(this);
     if (fs) return { id: 'shaper', title: 'Face Shaper', body: fs };
     const br = bridgeHtml(this);
@@ -230,7 +233,7 @@ export class VertexSelect {
   /** Apply (Esc): keep the adjusted action as it is and close its settings. True if there was one. */
   applyAdjust() {
     if (!this.adjustPart()) return false;
-    this.lastGrow = null; this._loopCycle = null; this._bridge = null; this._shaper = null; this._flat = null; this.lastWeld = null;
+    this.lastGrow = null; this._loopCycle = null; this._bridge = null; this._shaper = null; this._flat = null; this.lastWeld = null; this._repair = null;
     this.render();
     return true;
   }
@@ -309,6 +312,7 @@ export class VertexSelect {
     bindLoop(this);
     bindBridge(this, this.box);
     bindShaper(this, this.box);
+    bindRepair(this, this.box);
     on('undo', () => this.app.undoDelete());
     on('fillholes', () => { this.fillHoles(); this.app.toolDone(); });
     on('leaveholes', () => this.setHoles(null));
@@ -793,6 +797,7 @@ export class VertexSelect {
       { id: 'bridge', label: 'Bridge', ic: 'link', off: !has, title: 'A tube between two selected faces (or patches of faces), or between the rims of two holes — its settings then show in the panel' },
       { id: 'flatten', label: 'Flatten', ic: 'primPlane', off: !has, title: 'Rebuild the selection as the surface around it — removes bumps and blobs; its settings then show in the panel' },
       { id: 'cap', label: 'Cap holes', ic: 'square', title: has ? 'Close the holes that touch the selection with a flat face each' : 'Close every hole of the mesh (not the border of an open sheet such as a plane)' },
+      { id: 'repair', label: 'Repair mesh', ic: 'wrench', title: 'Find what is broken in the mesh — points not joined, broken triangles, flipped faces (dark patches), holes, loose pieces — and fix it (its rows show in the panel)' },
       { id: 'subdiv', label: 'Subdivide', ic: 'selFace', title: 'Split every face of the mesh into quads (a quad into 4) — the shape stays as it is' },
       { id: 'subsmooth', label: 'Subdivide smooth', ic: 'primSphere', title: 'Split every face into quads and round the mesh (Catmull-Clark) — a cube becomes a rounded box' },
     ];
@@ -808,6 +813,7 @@ export class VertexSelect {
     else if (id === 'bridge') makeBridge(this);
     else if (id === 'flatten') { flatten(this); this.app.toolDone(); this.render(); } // its settings show
     else if (id === 'cap') capHoles(this);
+    else if (id === 'repair') openRepair(this);
     else if (id === 'subdiv' || id === 'subsmooth') this.app.subdivide([this.mesh], id === 'subsmooth');
   }
 
