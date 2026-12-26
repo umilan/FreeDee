@@ -211,6 +211,7 @@ function bakeInto(renderer, plate, real, depth, mesh, L) {
   for (let y = 0; y < S; y++) img.data.set(px.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4);
   cv.getContext('2d').putImageData(img, 0, 0);
   L.ctx.drawImage(cv, 0, 0);
+  L.tex.userData.painted = true; // (as a brush stroke: Material shows it, the session keeps it)
   L.tex.needsUpdate = true;
   return true;
 }

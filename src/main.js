@@ -1,4 +1,5 @@
 // FreeDee — app wiring: loading, walking, UI.
+import { PaintSave } from './paintsave.js';
 import { Decals } from './decal.js';
 import { openRepair as openRepairPanel } from './repair.js';
 import { Library } from './library.js';
@@ -257,6 +258,7 @@ class App {
     this.session = new Session(this);
     this.projects = new Projects(this); // every drop / open / New file: a new project, the open one put aside
     this.meshSave = new MeshSave(this); // mesh edits kept with the session
+    this.paintSave = new PaintSave(this); // paint (brush strokes, baked decals) kept with the session
     // remember whether the last click was in a panel / tool bar (then A = fit view) or in the 3D view
 
     this.buildToolbar();
@@ -2556,7 +2558,8 @@ class App {
     this.bindTextureRows(el, sel);
     el.querySelector('[data-paint-reset]')?.addEventListener('click', () => {
       const undo = clearPaint(this.paintedGeoms(sel));
-      const wrap = (u) => () => { const r = u(); this.renderSelection(); return wrap(r); };
+      const wrap = (u) => () => { const r = u(); this.session?.saveState(); this.renderSelection(); return wrap(r); };
+      this.session?.saveState();
       this.pushUndo({ undo: wrap(undo) });
       this.toast('Paint removed · ⌘Z brings it back', '', 1500);
       this.renderSelection();
@@ -2933,6 +2936,7 @@ class App {
         applyDeletedPaths(entry, st.deleted);
         applyMovedPaths(entry, st.moved);
         await this.meshSave.restore(entry, st.geos); // edited meshes get their last shape back
+        await this.paintSave.restore(entry, st.paints); // and their paint
         if (!entry.rawSize.lengthSq()) { const bx = new THREE.Box3().setFromObject(entry.orient); if (!bx.isEmpty()) entry.rawSize = bx.getSize(new THREE.Vector3()).divideScalar(this.models.scaleOf(entry) || 1); } // a new scene: its size comes from what was added
         applyHiddenPaths(entry, st.hidden);
         applyLockedPaths(entry, st.locked);

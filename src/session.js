@@ -52,12 +52,12 @@ export const idbPut = (k, v) => tx('readwrite', (s) => s.put(v, k));
 export const idbDel = (k) => tx('readwrite', (s) => s.delete(k));
 export const idbKeys = () => tx('readonly', (s) => s.getAllKeys());
 
-/** The stored mesh shapes (meshsave.js) the open session or Reopen still refers to. */
+/** The stored mesh shapes (meshsave.js) and paint (paintsave.js) the open session or Reopen still refers to. */
 export function referencedGeoKeys() {
   const keys = new Set();
   const states = [STATE_KEY, RECENT_KEY].map((k) => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; } });
   for (const p of archivedProjects()) states.push(p.state || {});
-  for (const st of states) for (const e of st.entries || []) for (const g of e.geos || []) keys.add(g.key);
+  for (const st of states) for (const e of st.entries || []) { for (const g of e.geos || []) keys.add(g.key); for (const g of e.paints || []) keys.add(g.key); }
   return keys;
 }
 
@@ -315,7 +315,7 @@ export class Session {
     if (!this.app.models.entries.length) return; // keep the last models' adjustments for Reopen
     const entries = this.app.models.entries.map((e) => ({
       id: e.source?.id, mpu: e.mpu, userScale: e.userScale, upAxis: e.upAxis,
-      name: e.name, flat: !!e.flat, place: e.place?.toArray(), visible: e.wrapper.visible, hidden: hiddenPaths(e), locked: lockedPaths(e), fileLocked: !!e.wrapper.userData.locked, deleted: e.deleted || [], moved: movedPaths(e), measures: this.app.measure.serialize(e), notes: this.app.annotate?.serialize(e) || [], looks: serializeLooks(e), geos: this.app.meshSave?.list(e) || [],
+      name: e.name, flat: !!e.flat, place: e.place?.toArray(), visible: e.wrapper.visible, hidden: hiddenPaths(e), locked: lockedPaths(e), fileLocked: !!e.wrapper.userData.locked, deleted: e.deleted || [], moved: movedPaths(e), measures: this.app.measure.serialize(e), notes: this.app.annotate?.serialize(e) || [], looks: serializeLooks(e), geos: this.app.meshSave?.list(e) || [], paints: this.app.paintSave?.list(e) || [],
     }));
     const prev = this.readState();
     const project = this.app.projectTree?.() || [];

@@ -249,16 +249,19 @@ export class Painter {
     const undo = () => {
       for (const t of tiles) { t.ctx.putImageData(t.data, t.x, t.y); this.dirty.add(t.tex); }
       this.flush(true);
+      this.app.session?.saveState(); // (paint is kept with the session: paintsave.js)
       this.app.toast('Paint stroke undone', '', 1000);
       this.app.renderSelection?.();
       return () => {
         for (const t of tiles) { t.ctx.putImageData(t.cur, t.x, t.y); this.dirty.add(t.tex); }
         this.flush(true);
+        this.app.session?.saveState();
         this.app.toast('Paint stroke redone', '', 1000);
         return undo;
       };
     };
     this.app.pushUndo({ undo });
+    this.app.session?.saveState(); // the stroke is kept with the session (paintsave.js)
     const sw = this._switched; this._switched = null; // (the stroke switched a Solid / Shader look to Texture: said with it)
     if (sw) this.app.toast(`${sw} can't show paint — switched to Texture · ⌘Z undoes the stroke, then the switch`, '', 3500);
     else if (!this._told) { this._told = true; this.app.toast('Painted — ⌘Z undoes a stroke · ⌘S saves the model with its paint (not kept after a reload)', '', 3500); }
