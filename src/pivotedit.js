@@ -1,15 +1,18 @@
 // Gizmo → moving the pivot itself (not the selection): right-drag the centre dot to put the pivot somewhere else —
 // it snaps to the nearest point of the selection's geometry (in mesh edit: of the edited mesh) near the pointer, else
-// lies on the surface under it. Right-drag an arc to turn the gizmo's axes (Shift: 15° steps). The selection does
+// lies on the surface under it. Right-drag an arrow to slide it along that axis, a square to slide it in that plane
+// (Shift: whole steps of the gizmo's Shift step, as a move). Right-drag an arc to turn the gizmo's axes (Shift: 15° steps). The selection does
 // not move; moves, turns and scales then happen around the new pivot and along the turned axes. The custom pivot is
 // kept while the selection stays the same and moves with it; a new selection, a Pivot choice or Global / Local
 // brings the usual pivot back. Not in the undo history (like the camera).
 import * as THREE from 'three';
 import { settings } from './settings.js';
+import { formatLen } from './scale.js';
 
 const SNAP_PX = 18;   // a point this close on screen catches the pivot
 const MAX_PTS = 60000; // points looked at for snapping (bigger meshes are sampled)
 const ROT_SNAP = 15;
+const AXN = ['X', 'Z', 'Y']; // shown Z up (as the gizmo's)
 
 /** What the custom pivot belongs to: the selected layers, or the selected points of the edited mesh. */
 export function selKey(gz) {
@@ -40,10 +43,19 @@ export function followCustom(gz) {
 
 /** Right-press on the dot or an arc: start editing the pivot. Returns true if it took the press. */
 export function startPivotEdit(gz, e, h) {
-  if (h.kind !== 'free' && h.kind !== 'rotate') return false;
+  if (h.kind !== 'free' && h.kind !== 'rotate' && h.kind !== 'move' && h.kind !== 'plane') return false;
   const d = gz.drag = { h, id: e.pointerId, pivot: true, P0: gz.proxy.position.clone(), q0: gz.proxy.quaternion.clone(), moved: false, x0: e.clientX, y0: e.clientY, start: [] };
   if (h.kind === 'free') d.cands = snapPoints(gz);
-  else {
+  else if (h.kind === 'move' || h.kind === 'plane') { // along an arrow / in a square's plane, as a move
+    const tc = gz.toCam();
+    if (h.kind === 'move') {
+      d.A = gz.axis(h.axis);
+      d.n = tc.clone().addScaledVector(d.A, -tc.dot(d.A));
+      if (d.n.lengthSq() < 1e-6) d.n = new THREE.Vector3(0, 1, 0).cross(d.A);
+      d.n.normalize();
+    } else d.n = gz.axis(h.axis);
+    d.X0 = gz.onPlane(e, d.n);
+  } else {
     d.K = gz.axis(h.axis);
     d.ps = gz.screen(d.P0);
     d.a = Math.atan2(e.clientY - d.ps.y, e.clientX - d.ps.x); d.angle = 0;
@@ -57,7 +69,21 @@ export function startPivotEdit(gz, e, h) {
 export function pivotDragMove(gz, e) {
   const d = gz.drag;
   if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 3) d.moved = true;
-  if (d.h.kind === 'rotate') {
+  if (d.h.kind === 'move' || d.h.kind === 'plane') {
+    const X = d.X0 && gz.onPlane(e, d.n);
+    if (!X) return;
+    const delta = X.sub(d.X0), h = d.h, axes = h.kind === 'move' ? [h.axis] : [0, 1, 2].filter((i) => i !== h.axis);
+    if (h.kind === 'move') { const along = delta.dot(d.A); delta.copy(d.A).multiplyScalar(along); } // only along the arrow
+    if (e.shiftKey) { // Shift: the pivot lands on whole steps along the axes (as a move: 1 cm × Shift step, Smart Shift by the zoom)
+      const st = gz.dragStep(), out = new THREE.Vector3();
+      for (const i of axes) { const a = gz.axis(i), p0 = d.P0.dot(a); out.addScaledVector(a, Math.round((p0 + delta.dot(a)) / st) * st - p0); }
+      delta.copy(out);
+    }
+    gz.proxy.position.copy(d.P0).add(delta);
+    const tip = axes.map((i) => [`Pivot ${AXN[i]}`, `${delta.dot(gz.axis(i)) < -5e-7 ? '−' : '+'}${formatLen(Math.abs(delta.dot(gz.axis(i))))}`]);
+    if (e.shiftKey) tip.push(['⇧', `steps of ${formatLen(gz.dragStep())}`]);
+    gz.showTip?.(e, tip);
+  } else if (d.h.kind === 'rotate') {
     const a = Math.atan2(e.clientY - d.ps.y, e.clientX - d.ps.x);
     let da = a - d.a; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
     d.a = a; d.angle += da;
@@ -81,7 +107,7 @@ export function pivotDragMove(gz, e) {
 export function endPivotEdit(gz, d, cancel) {
   gz.hideTip?.();
   if (cancel) { gz.proxy.position.copy(d.P0); gz.proxy.quaternion.copy(d.q0); gz.proxy.updateMatrixWorld(true); return; }
-  if (!d.moved) { gz.custom = null; gz.sync(); gz.app.toast('Pivot back where it was — right-drag the dot (or an arc) to move (or turn) it', '', 2200); return; } // a right-click: the usual pivot again
+  if (!d.moved) { gz.custom = null; gz.sync(); gz.app.toast('Pivot back where it was — right-drag the dot, an arrow or a square to move it, an arc to turn it (Shift: steps)', '', 2200); return; } // a right-click: the usual pivot again
   gz.custom = { key: selKey(gz), pv: settings.gizmoPivot || 'bottom', sp: gz.space, p: gz.proxy.position.clone(), q: gz.proxy.quaternion.clone() };
   gz.app.renderSelection?.();
 }
