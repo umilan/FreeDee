@@ -5,6 +5,7 @@
 // see-through while selected (to grab it), else it is hidden but still takes clicks (a click on the decal picks
 // it). Object panel → Decal (an image plate selected): the switch and Depth (Shift: 5% steps); each one ⌘Z, kept
 // with the session ({ decal } step). Surfaces turned away from the plate get the picture the right way round too.
+// On: All layers, or Only these — the layers it reaches, ticked one by one (rec.only: their keys, model:path).
 import * as THREE from 'three';
 
 const PLATES = new Set();          // plates that are (or were) decals
@@ -45,13 +46,13 @@ function projector(plate, depth) {
 }
 
 /** The decal's geometry (world coordinates) for a plate over the given meshes, or null. */
-export function decalGeometry(plate, depth, meshes) {
+export function decalGeometry(plate, depth, meshes, reach = null) {
   const pj = projector(plate, depth), { o, ex, ey, ez, lx, ly, x0, x1, y0, y1, D } = pj;
   if (!(x1 > x0 && y1 > y0 && D > 0)) return null;
   // the projector box in the world (to skip meshes far away)
   const box = new THREE.Box3();
   for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [-D, D]) box.expandByPoint(o.clone().addScaledVector(ex, x).addScaledVector(ey, y).addScaledVector(ez, z));
-  const pos = [], nrm = [], uv = [], eps = pj.size * 2e-4;
+  const pos = [], nrm = [], uv = [], eps = pj.size * 2e-4, reached = [];
   const wb = new THREE.Box3(), nm = new THREE.Matrix3(), v = new THREE.Vector3(), n = new THREE.Vector3();
   const planes = [[0, 1, x0], [0, -1, x1], [1, 1, y0], [1, -1, y1], [2, 1, -D], [2, -1, D]]; // keep: s·coord ≥ s·bound
   for (const mesh of meshes) {
@@ -68,7 +69,7 @@ export function decalGeometry(plate, depth, meshes) {
       v.fromBufferAttribute(P, i).applyMatrix4(M).sub(o);
       Q[3 * i] = v.dot(ex) / lx; Q[3 * i + 1] = v.dot(ey) / ly; Q[3 * i + 2] = v.dot(ez);
     }
-    const I = g.index, nt = I ? Math.floor(I.count / 3) : Math.floor(cnt / 3);
+    const I = g.index, nt = I ? Math.floor(I.count / 3) : Math.floor(cnt / 3), had = pos.length;
     for (let t = 0; t < nt; t++) {
       const a = I ? I.getX(3 * t) : 3 * t, b = I ? I.getX(3 * t + 1) : 3 * t + 1, c = I ? I.getX(3 * t + 2) : 3 * t + 2;
       // all three corners outside one side of the box: skip
@@ -111,7 +112,9 @@ export function decalGeometry(plate, depth, meshes) {
         pos.push(p.w.x, p.w.y, p.w.z); nrm.push(p.nn.x, p.nn.y, p.nn.z); uv.push(p.u, p.v);
       }
     }
+    if (pos.length > had) reached.push(mesh);
   }
+  if (reach) reach.push(...reached);
   if (!pos.length) return null;
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -130,6 +133,12 @@ export class Decals {
     this.results = new Map(); // plate → { mesh, key, t }
     this._scan = 0;
     app.viewer.onUpdate(() => this.update());
+  }
+
+  /** A layer's key for Only these (kept with the session): model number : layer path. */
+  keyOf(o) {
+    const e = this.app.models.entryOf(o);
+    return e ? `${this.app.models.entries.indexOf(e)}:${this.app.layerPath(e, o)}` : '';
   }
 
   /** The selected image plate (one), or null. */
@@ -173,15 +182,22 @@ export class Decals {
       // the decal: worked out again when the plate, its depth or what is under it moved or changed
       targets ||= this.targets();
       plate.updateWorldMatrix(true, false);
-      let key = `${rec.depth}|${plate.matrixWorld.elements.map((x) => x.toFixed(5)).join(',')}|${real.uuid}|${targets.length}`;
+      const only = rec.only ? new Set(rec.only) : null;
+      const mine = only ? targets.filter((m) => only.has(this.keyOf(m))) : targets;
+      let key = `${rec.depth}|${rec.only ? rec.only.join(',') : '*'}|${plate.matrixWorld.elements.map((x) => x.toFixed(5)).join(',')}|${real.uuid}|${targets.length}`;
       let h = 0;
-      for (const m of targets) { const e = m.matrixWorld.elements; h = (h * 31 + (m.geometry.attributes.position?.version || 0) + m.geometry.id * 7 + e[12] * 13 + e[13] * 17 + e[14] * 19 + e[0] + e[5] * 3 + e[10] * 5 + e[1] * 11) % 1e9; }
+      for (const m of mine) { const e = m.matrixWorld.elements; h = (h * 31 + (m.geometry.attributes.position?.version || 0) + m.geometry.id * 7 + e[12] * 13 + e[13] * 17 + e[14] * 19 + e[0] + e[5] * 3 + e[10] * 5 + e[1] * 11) % 1e9; }
       key += `|${h.toFixed(4)}`;
       if (!r) this.results.set(plate, (r = { mesh: null, key: '', t: 0 }));
       if (r.key !== key && (force || now - r.t > 120)) {
         r.key = key; r.t = now;
         let g = null;
-        try { g = decalGeometry(plate, rec.depth, targets); } catch (err) { console.warn('decal', err); }
+        // (the layers within reach: worked out over all of them, for the list in the panel)
+        const reach = [];
+        try { g = decalGeometry(plate, rec.depth, only ? targets : mine, reach); } catch (err) { console.warn('decal', err); }
+        if (only && g) { g.dispose(); g = null; try { g = decalGeometry(plate, rec.depth, mine); } catch (err) { console.warn('decal', err); } }
+        const rk = reach.map((m) => m.id).join(',');
+        if (rk !== r.reachKey) { r.reachKey = rk; r.reach = reach; if (sel.includes(plate) && r.key && !force) app.renderSelection(); } // (the panel's list)
         if (r.mesh) { this.root.remove(r.mesh); r.mesh.geometry.dispose(); r.mesh.material.dispose(); r.mesh = null; }
         if (g) {
           const mat = real.clone();
@@ -215,13 +231,55 @@ export class Decals {
     const rec = p.userData.decal, on = !!rec?.on, d = rec?.depth ?? 0.25;
     return `<div class="divider"></div><div class="section-title">Decal</div>
       <div class="row"><label for="decal-on" title="Project the image onto the surfaces in front of and behind the plate, like a sticker — it follows the plate as you move, turn or size it">Decal on the surfaces</label><input id="decal-on" type="checkbox" class="switch" role="switch" data-decal-on${on ? ' checked' : ''}></div>
-      ${on ? `<div class="paint-row paint-sliders"><label title="How far in front of and behind the plate the image reaches, as a share of the plate's size — less: only the nearest surface (Shift: 5% steps)">Depth <input type="range" data-decal-depth min="0.02" max="1" step="0.01" value="${d}"><output>${Math.round(d * 100)}%</output></label></div>
+      ${on ? `${this.layersHtml(p)}<div class="paint-row paint-sliders"><label title="How far in front of and behind the plate the image reaches, as a share of the plate's size — less: only the nearest surface (Shift: 5% steps)">Depth <input type="range" data-decal-depth min="0.02" max="1" step="0.01" value="${d}"><output>${Math.round(d * 100)}%</output></label></div>
       <p class="muted decal-tip">Move, turn or size the plate (it shows see-through while selected): the decal follows. Shift: 5% steps.</p>` : ''}`;
+  }
+
+  /** On: All layers / Only these, and the list of the layers within reach (ticked: the decal lies on them). */
+  layersHtml(p) {
+    const rec = p.userData.decal, only = rec.only ? new Set(rec.only) : null;
+    const reach = this.results.get(p)?.reach || [], keys = new Map();
+    for (const m of reach) keys.set(this.keyOf(m), m);
+    if (only) for (const k of only) if (!keys.has(k)) { const m = this.objectOf(k); keys.set(k, m); }
+    const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const name = (m) => (m ? m.name || m.parent?.name || 'Mesh' : 'A layer that is gone');
+    const seg = (id, label, title) => `<button role="radio" aria-checked="${(id === 'only') === !!only}" class="${(id === 'only') === !!only ? 'active' : ''}" data-decal-mode="${id}" title="${title}">${label}</button>`;
+    return `<div class="paint-row"><span class="decal-l">On</span><div class="segmented paint-mode" role="radiogroup" aria-label="Decal on">
+        ${seg('all', 'All layers', 'Every surface within reach gets the decal')}${seg('only', 'Only these', 'Only the layers ticked below — the others under the plate stay clean')}</div></div>
+      ${only ? `<div class="decal-layers">${keys.size ? [...keys].map(([k, m]) => `<label class="simp-merge rp-row" title="${esc(name(m))}${m && !reach.includes(m) ? ' — out of reach now (move the plate or raise Depth)' : ''}"><input type="checkbox" data-decal-layer="${esc(k)}"${only.has(k) ? ' checked' : ''}><span${m && reach.includes(m) ? '' : ' class="muted"'}>${esc(name(m))}</span></label>`).join('') : '<p class="muted decal-tip">No layer within reach — move the plate onto a surface or raise Depth.</p>'}</div>` : ''}`;
+  }
+
+  /** The layer of a key (model number : layer path), or null. */
+  objectOf(k) {
+    const [i, path] = k.split(':'), e = this.app.models.entries[+i];
+    if (!e) return null;
+    let o = e.inner;
+    for (const j of path ? path.split('/') : []) { o = o?.children[+j]; if (!o) return null; }
+    return o;
+  }
+
+  /** A change of rec.only (one ⌘Z, kept with the session). */
+  setOnly(p, next, label) {
+    const app = this.app, rec = p.userData.decal, was = rec.only ? rec.only.slice() : null;
+    const put = (v) => { if (v) rec.only = v.slice(); else delete rec.only; app.session.saveState(); this.update(true); app.renderSelection(); };
+    put(next);
+    const undo = () => { put(was); app.toast(`${label} undone`, '', 1000); return () => { put(next); return undo; }; };
+    app.pushUndo({ undo });
   }
 
   bind(el, sel) {
     const p = this.plateOf(sel);
     if (!p) return;
+    for (const b of el.querySelectorAll('[data-decal-mode]')) b.onclick = () => {
+      const only = b.dataset.decalMode === 'only';
+      if (only === !!p.userData.decal.only) return;
+      // Only these starts with the layers it lies on now: untick the ones to keep clean
+      this.setOnly(p, only ? (this.results.get(p)?.reach || []).map((m) => this.keyOf(m)) : null, only ? 'Decal: only these layers' : 'Decal: all layers');
+    };
+    for (const c of el.querySelectorAll('[data-decal-layer]')) c.onchange = () => {
+      const k = c.dataset.decalLayer, cur = p.userData.decal.only || [];
+      this.setOnly(p, c.checked ? [...cur, k] : cur.filter((x) => x !== k), c.checked ? 'Decal layer on' : 'Decal layer off');
+    };
     const sw = el.querySelector('[data-decal-on]');
     if (sw) sw.onchange = () => this.setOn(p, sw.checked);
     const r = el.querySelector('[data-decal-depth]');

@@ -2254,3 +2254,7 @@ body.phone-up #tab-design.bar-under-head > :is(#rail-bar-tools, #rail-tools) { d
 .rp-btns { justify-content: flex-end; gap: 8px; }
 .rp-row span { order: 1; } .rp-row b { order: 2; } .rp-row input { order: 3; }
 .rp-row.rp-sub { padding-left: 16px; }
+/* Decal → On: Only these — the layers within reach */
+.decal-l { font-size: 12px; color: var(--text-dim); min-width: 24px; }
+.decal-layers { display: flex; flex-direction: column; gap: 2px; padding: 0 0 8px; max-height: 200px; overflow: auto; }
+.decal-layers .rp-row input { order: 0; }
