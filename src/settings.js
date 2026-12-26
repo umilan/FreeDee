@@ -118,6 +118,11 @@ export const DEFAULTS = {
   vselSize: 24,          // select points: brush radius, screen px
   vselThrough: false,    // select points: also the hidden ones (behind the surface)
   vselWeld: 0.4,
+  shaperShape: 'circle',  // mesh edit → Face Shaper: the shape in the middle of each selected face (circle · square · ngon)
+  shaperSegs: 16,        // Face Shaper: corners around the circle
+  shaperSides: 6,        // Face Shaper: an N-gon's sides
+  shaperSize: 0.5,       // Face Shaper: size, a share of the way from the face's middle to its nearest side
+  shaperRot: 0,          // Face Shaper: turn the shape in the face (degrees)
   bridgeSegs: 8,         // mesh edit → Bridge: rings of faces along the tube
   bridgeArc: 0.5,        // Bridge: 0 = a straight tube, 1 = leaves each side square to its face (an arc)
   bridgeTwist: 0,        // Bridge: extra turn, in points of the loop

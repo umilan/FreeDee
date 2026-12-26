@@ -1,4 +1,5 @@
 // FreeDee — app wiring: loading, walking, UI.
+import { makeShaper } from './faceshaper.js';
 import { duplicateNode } from './duplicate.js';
 import { LIB, libSource, libSwatch } from './matlib.js';
 import { LiveBoolean } from './boollive.js';
@@ -352,6 +353,7 @@ class App {
         ['opExtrude', 'extrude', 'Extrude (E) — drag the blue arrow (or a selected face) out along the normal'],
         ['opInset', 'inset', 'Inset (I) — drag the dot on a face\'s side into the face'],
         ['opBevel', 'bevel', 'Bevel (B) — drag the dot on an edge off it'],
+        ['opShaper', 'shaper', 'Face Shaper — a circle, square or N-gon in the middle of each selected face, joined to its sides; Shape, Size and Rotation in the panel then adjust it'],
         ['opWeld', 'weld', 'Weld (X) — merge the selected points that are close together; its Distance slider in the panel then adjusts it'],
         ['opSculpt', 'sculpt', 'Sculpt (S) — brush over the surface to shape it: Draw, Smooth, Flatten, Grab'],
         ['simplify', 'simplify', 'Simplify · Refine (Z) — brush to thin the mesh out, or to add detail: Alt+drag simplifies, Shift+drag refines (splits long edges)'],
@@ -468,6 +470,7 @@ class App {
       }
       case 'objCut': if (this.tree.selected) this.boolTool.toggle('cut'); else this.toast('Select objects to cut', '', 1400); break;
       case 'meSym': this.vsel.toggleSym(); break; // on/off: its axis and offset in the panel's Symmetry section
+      case 'opShaper': makeShaper(this.vsel); break; // done to the selected faces at once; the panel's Face Shaper section adjusts it
       case 'opWeld': this.vsel.weld(); break; // done to the selection at once; the panel's Weld section adjusts it
       case 'opExtrude': case 'opInset': case 'opBevel': case 'opDraw': case 'opSculpt': this.meshOpTool(id.slice(2).toLowerCase()); break;
       case 'pick': if (this.boolTool.open === 'cut') { this.boolTool.close(); break; } // Cut open: Select closes it
@@ -1513,7 +1516,7 @@ class App {
         on = can && (id === 'objSym' ? !!this.objSym.planeOf(sel) : id === 'objCut' ? this.boolTool.open === 'cut' : lb);
       }
       if (/^op[A-Z]/.test(id)) on = this.tool === 'meshop' && settings.meshOp === id.slice(2).toLowerCase();
-      if (adjOn && (id === 'opWeld' ? adjOn === 'weld' : id === 'meSelOps' && adjOn !== 'weld')) on = true; // its section is open in the panel
+      if (adjOn && (id === 'opWeld' ? adjOn === 'weld' : id === 'opShaper' ? adjOn === 'shaper' : id === 'meSelOps' && adjOn !== 'weld' && adjOn !== 'shaper')) on = true; // its section is open in the panel
       if (id === 'selPoint' || id === 'selEdge' || id === 'selFace') on = this.vsel?.selType === { selPoint: 'point', selEdge: 'edge', selFace: 'face' }[id];
       b.classList.toggle('on', on);
       if (id === 'panelL') b.classList.toggle('open', !!this.leftOpen);

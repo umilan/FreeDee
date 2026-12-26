@@ -25,6 +25,7 @@ import { fillHoles, holeOutline } from './holes.js';
 import { capHoles } from './caps.js';
 import { loopButton, loopHtml, bindLoop } from './loopsel.js';
 import { bridgeHtml, bindBridge, makeBridge } from './bridge.js';
+import { shaperHtml, bindShaper } from './faceshaper.js';
 import { areaSelect, visTest } from './areasel.js';
 import { applyElems, invertElems, faceMask, edgeTest, elemSnapshot, elemRestore, elemSame, elemDeleteTest } from './elemsel.js';
 
@@ -219,6 +220,8 @@ export class VertexSelect {
         <label class="simp-merge" title="Merge the crowded points of the flattened patch to the spacing around it"><input type="checkbox" data-c="vselThin"${s.vselThin ? ' checked' : ''}> Thin</label>
         <label class="simp-merge" title="Repaint the patch with the texture of the ground beside it"><input type="checkbox" data-c="vselTex"${s.vselTex ? ' checked' : ''}> Texture</label>
       </div>` };
+    const fs = shaperHtml(this);
+    if (fs) return { id: 'shaper', title: 'Face Shaper', body: fs };
     const br = bridgeHtml(this);
     if (br) return { id: 'bridge', title: 'Selection – Bridge', body: br };
     return null;
@@ -227,7 +230,7 @@ export class VertexSelect {
   /** Apply (Esc): keep the adjusted action as it is and close its settings. True if there was one. */
   applyAdjust() {
     if (!this.adjustPart()) return false;
-    this.lastGrow = null; this._loopCycle = null; this._bridge = null; this._flat = null; this.lastWeld = null;
+    this.lastGrow = null; this._loopCycle = null; this._bridge = null; this._shaper = null; this._flat = null; this.lastWeld = null;
     this.render();
     return true;
   }
@@ -305,6 +308,7 @@ export class VertexSelect {
     on('bevel', () => bevel(this.app));
     bindLoop(this);
     bindBridge(this, this.box);
+    bindShaper(this, this.box);
     on('undo', () => this.app.undoDelete());
     on('fillholes', () => { this.fillHoles(); this.app.toolDone(); });
     on('leaveholes', () => this.setHoles(null));
