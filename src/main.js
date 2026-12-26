@@ -972,7 +972,7 @@ class App {
       if (!r || !(await this.session.restore(r.key))) this.toast('Could not reopen the last model', 'warn');
     };
     this.updateReopen();
-    for (const b of document.querySelectorAll('#panel-tabs button')) b.onclick = () => this.setRight(true, b.dataset.tab);
+    for (const b of document.querySelectorAll('#panel-tabs button')) b.onclick = () => { if (b.dataset.tab === 'design') this.designPane = b.dataset.pane || 'design'; this.setRight(true, b.dataset.tab); this.markPanelTabs(); this.renderDesign(); }; // (Design, Material, Scene: parts of one Design section)
 
     // Drag & drop anywhere
     let depth = 0;
@@ -1378,10 +1378,18 @@ class App {
     this.setLeft(true, 'layers');
   }
 
+  /** Desktop: the lit tab of the right panel, and which part of Design shows (Design, Material or Scene: classes dp-*). */
+  markPanelTabs() {
+    const pane = this.designPane || 'design';
+    for (const b of document.querySelectorAll('#panel-tabs button')) b.classList.toggle('active', b.dataset.tab === this.rightTab && (b.dataset.tab !== 'design' || (b.dataset.pane || 'design') === pane));
+    const t = document.getElementById('tab-design');
+    for (const p of ['design', 'material', 'scene']) t?.classList.toggle(`dp-${p}`, !this.rail?.on && p === pane);
+  }
+
   /** Show a tab of the right panel (does not open the panel or release the mouse). */
   showRightTab(tab) {
     this.rightTab = tab;
-    for (const b of document.querySelectorAll('#panel-tabs button')) b.classList.toggle('active', b.dataset.tab === this.rightTab);
+    this.markPanelTabs();
     for (const sct of document.querySelectorAll('#right-panel .tab')) sct.classList.toggle('active', sct.id === `tab-${this.rightTab}`);
     if (tab === 'design') this.renderDesign();
     if (tab === 'settings') this.renderSettings();
@@ -1455,7 +1463,7 @@ class App {
     this.rightOpen = open;
     if (tab) this.rightTab = tab;
     panelHidden($('#right-panel'), !open);
-    for (const b of document.querySelectorAll('#panel-tabs button')) b.classList.toggle('active', b.dataset.tab === this.rightTab);
+    this.markPanelTabs();
     for (const sct of document.querySelectorAll('#right-panel .tab')) sct.classList.toggle('active', sct.id === `tab-${this.rightTab}`);
     if (open) {
       if (this.rightTab === 'design') this.renderDesign();
@@ -1812,7 +1820,7 @@ class App {
   /** Design tab, Scene section: background colour, ground grid, perspective (field of view). */
   renderScene() {
     const el = $('#design-scene');
-    if (!this.models.entries.length || (this.tree?.selected && !(this.rail?.on && this.rail.pane === 'scene'))) { el.innerHTML = ''; return; } // (tablets: the rail's Scene shows it always)
+    if (!this.models.entries.length || (this.tree?.selected && !(this.rail?.on && this.rail.pane === 'scene') && !(!this.rail?.on && this.designPane === 'scene'))) { el.innerHTML = ''; return; } // (tablets: the rail's Scene shows it always)
     const bg = '#' + this.viewer.scene.background.getHexString();
     const groundCol = settings.groundColor || this.viewer.groundAutoColor();
     const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';

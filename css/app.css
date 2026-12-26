@@ -2193,3 +2193,13 @@ body.bar-top #toolbar .bar-ovf-sheet, body.phone-up #toolbar .bar-ovf-sheet { to
 .tool-box .paint-row > .segmented { flex: 1 1 0; min-width: 0; max-width: 100%; }
 .tool-box .paint-row > .segmented > button { min-width: 0; }
 body.phone-up #tab-design.bar-under-head > :is(#rail-bar-tools, #rail-tools) { display: none; } /* (upright phones: a tool's heading is the sheet's header — the folded tiles above it go) */
+/* desktop: Design, Material and Scene are tabs of the right panel — each shows its part of the Design section */
+#tab-design.dp-design #design-scene { display: none; }
+#tab-design.dp-design #design-selection :is(.divider:has(+ .mat-head), .mat-head, .mat-head + .section-body) { display: none; }
+#tab-design.dp-material :is(#design-models, #design-scene, #tool-slot) { display: none; }
+#tab-design.dp-material #design-selection > :not(.mat-head, .mat-head + .section-body) { display: none; }
+#tab-design.dp-material #design-selection > .mat-head { margin-top: 0; }
+#tab-design.dp-scene :is(#design-selection, #design-models, #tool-slot) { display: none; }
+#tab-design.dp-scene #design-scene > .divider:first-child { display: none; }
+#tab-design.dp-material:not(:has(#design-selection .mat-head))::before { content: 'Select an object to see its material.'; display: block; color: var(--text-muted); font-size: 12px; padding: 8px 0; }
+#tab-design.dp-design:has(#design-selection:empty):has(#design-models:empty)::before { content: 'Select an object to see its properties.'; display: block; color: var(--text-muted); font-size: 12px; padding: 8px 0; }
