@@ -89,6 +89,7 @@ import { MeshSave } from './meshsave.js';
 import { planSave, chooseFile, saveEntry, saveFormat, planScene, saveScene } from './exporter.js';
 import { showSavePanel } from './savepanel.js';
 import { subdivideGeometry } from './subdivide.js';
+import { runBusy } from './busy.js';
 import { ObjectSymmetry, withMirrors } from './objsym.js';
 import { ToolDock } from './tooldock.js';
 import { PointSnap } from './snappoint.js';
@@ -3653,6 +3654,7 @@ class App {
 
   /** ⌘Z: undo the last change (a layer delete, a paint or simplify stroke, a point edit…). */
   undoDelete() {
+    if (this._busyOp) { this.toast('Still working — undo when it is done', '', 1200); return; } // (busy.js: a long operation is running)
     let entry = this.undoStack?.pop();
     while (entry?.noop?.()) entry = this.undoStack.pop(); // a selection of layers that are gone: skip it
     if (!entry) { this.toast('Nothing to undo', '', 1000); return; }
@@ -3665,6 +3667,7 @@ class App {
 
   /** ⌘⇧Z: redo what ⌘Z undid. */
   redo() {
+    if (this._busyOp) { this.toast('Still working — undo when it is done', '', 1200); return; } // (busy.js: a long operation is running)
     const fn = this.redoStack?.pop();
     if (!fn) { this.toast('Nothing to redo', '', 1000); return; }
     this._replaying = true;
@@ -3864,7 +3867,10 @@ class App {
    * (subdivide.js); Smooth also rounds them. The geometry changes in place (a shape shared with objects outside the
    * selection gets its own copy); one ⌘Z.
    */
-  subdivide(sel, smooth) {
+  subdivide(sel, smooth) { return runBusy(this, (tick) => this.subdivideWork(sel, smooth, tick)); }
+
+  /** subdivide()'s work, mesh by mesh with the progress card (busy.js). */
+  async subdivideWork(sel, smooth, tick) {
     const meshes = new Set();
     for (const o of sel) o?.traverse((x) => { if (x.isMesh && !x.isInstancedMesh && !x.userData.lookPart && !x.userData.measurePart && x.geometry?.attributes?.position) meshes.add(x); });
     if (!meshes.size) { this.toast('No meshes in the selection', 'warn'); return; }
@@ -3875,7 +3881,9 @@ class App {
     for (const e of this.models.entries) e.inner.traverse((x) => { if (x.isMesh && x.geometry) { if (!users.has(x.geometry)) users.set(x.geometry, []); users.get(x.geometry).push(x); } });
     const steps = []; // { geom, before, after } in place · { meshes, from, to } copies
     let faces = 0;
-    for (const g of new Set([...meshes].map((m) => m.geometry))) {
+    const geoms = [...new Set([...meshes].map((m) => m.geometry))];
+    for (const [gi, g] of geoms.entries()) {
+      await tick(`${smooth ? 'Smoothing' : 'Subdividing'}${geoms.length > 1 ? ` mesh ${gi + 1} of ${geoms.length}` : ''}…`, gi / geoms.length);
       const { geom: made, faces: f } = subdivideGeometry(g, smooth);
       faces += f;
       const mine = [...meshes].filter((m) => m.geometry === g);
@@ -3891,6 +3899,7 @@ class App {
       if (this.meshEdit) { this.vsel.sel = null; this.vsel.syncMesh(); this.vsel.recount(); this.vsel.render(); }
       this.viewer.requestRender?.(); this.renderSelection();
     };
+    await tick('Updating…', 1);
     apply('after');
     const what = smooth ? 'Smoothed' : 'Subdivided';
     this.toast(`${what}: ${faces.toLocaleString()} faces — ⌘Z undoes`, '', 1800);

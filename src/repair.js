@@ -10,11 +10,16 @@ import * as THREE from 'three';
 import { settings, setSetting } from './settings.js';
 import { geomState, setGeomState } from './geomstate.js';
 import { findHoles, fillHoles } from './holes.js';
+import { runBusy, drive, runSync } from './busy.js';
 
 const BORDER = 0.1; // an open loop enclosing more than this share of the surface is a border, not a hole
 
 /** Inspect the (indexed) geometry: what is broken, per point and face. */
-export function analyze(geom) {
+export function analyze(geom) { return runSync(analyzeSteps(geom)); }
+
+const BIG = 0x3fff; // a progress step every this many points / faces
+/** analyze() cut in pieces: yields [text, share done] now and then (busy.js drives it with the progress card). */
+function* analyzeSteps(geom) {
   const Pa = geom.attributes.position, n = Pa.count, I = geom.index.array, m = Math.floor(geom.index.count / 3);
   geom.computeBoundingBox();
   const diag = geom.boundingBox.getSize(new THREE.Vector3()).length() || 1, tol = Math.max(diag * 1e-5, 1e-9);
@@ -23,6 +28,7 @@ export function analyze(geom) {
   for (let v = 0; v < n; v++) { P[3 * v] = Pa.getX(v); P[3 * v + 1] = Pa.getY(v); P[3 * v + 2] = Pa.getZ(v); }
   const exact = new Map(), eid = new Int32Array(n), erep = [];
   for (let v = 0; v < n; v++) {
+    if (!(v & BIG)) yield ['Checking points…', 0.15 * v / n];
     const k = `${P[3 * v]},${P[3 * v + 1]},${P[3 * v + 2]}`;
     let e = exact.get(k);
     if (e === undefined) { e = erep.length; exact.set(k, e); erep.push(v); }
@@ -31,6 +37,7 @@ export function analyze(geom) {
   const grid = new Map(), cell = tol * 2, crep = [], ecid = new Int32Array(erep.length);
   const ck = (x, y, z) => `${x},${y},${z}`;
   for (let e = 0; e < erep.length; e++) {
+    if (!(e & BIG)) yield ['Looking for near-duplicate points…', 0.15 + 0.2 * e / erep.length];
     const v = erep[e], x = P[3 * v], y = P[3 * v + 1], z = P[3 * v + 2];
     const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
     let found = -1;
@@ -53,6 +60,7 @@ export function analyze(geom) {
   let degenerate = 0, doubled = 0;
   const gp = (g, k) => P[3 * crep[g] + k];
   for (let f = 0; f < m; f++) {
+    if (!(f & BIG)) yield ['Checking triangles…', 0.35 + 0.15 * f / m];
     const a = gid[I[3 * f]], b = gid[I[3 * f + 1]], c = gid[I[3 * f + 2]];
     if (a === b || b === c || a === c) { bad[f] = 1; degenerate++; continue; }
     const ux = gp(b, 0) - gp(a, 0), uy = gp(b, 1) - gp(a, 1), uz = gp(b, 2) - gp(a, 2), wx = gp(c, 0) - gp(a, 0), wy = gp(c, 1) - gp(a, 1), wz = gp(c, 2) - gp(a, 2);
@@ -65,6 +73,7 @@ export function analyze(geom) {
   const emap = new Map(), ef = new Int32Array(m * 6).fill(-1), ecnt = new Int32Array(m * 3), fe = new Int32Array(m * 3).fill(-1), fdir = new Int8Array(m * 3);
   let ne = 0;
   for (let f = 0; f < m; f++) {
+    if (!(f & BIG)) yield ['Joining edges…', 0.5 + 0.15 * f / m];
     if (bad[f]) continue;
     for (let k = 0; k < 3; k++) {
       const a = gid[I[3 * f + k]], b = gid[I[3 * f + (k + 1) % 3]], lo = Math.min(a, b), hi = Math.max(a, b), key = lo * ng + hi;
@@ -80,6 +89,7 @@ export function analyze(geom) {
   // pieces, and each face turned the way of its neighbours (s: +1 as it is, -1 flipped)
   const s = new Int8Array(m), comp = new Int32Array(m).fill(-1), sizes = [], q = new Int32Array(m);
   for (let f0 = 0; f0 < m; f0++) {
+    if (!(f0 & BIG)) yield ['Finding flipped faces and pieces…', 0.65 + 0.2 * f0 / m];
     if (bad[f0] || comp[f0] >= 0) continue;
     const c = sizes.length;
     let h = 0, t = 0, open = 0;
@@ -124,6 +134,7 @@ export function analyze(geom) {
   let loose = 0, looseFaces = 0;
   small.forEach((x, i) => { if (x) { loose++; looseFaces += sizes[i]; } });
   // holes: loops of open edges (each runs the way of its face), a border when it encloses much of the surface
+  yield ['Finding holes…', 0.85];
   let area = 0;
   for (let f = 0; f < m; f++) if (!bad[f]) area += triArea(P, crep, gid[I[3 * f]], gid[I[3 * f + 1]], gid[I[3 * f + 2]]);
   const next = new Map();
@@ -139,6 +150,7 @@ export function analyze(geom) {
   }
   const rims = [];
   let holes = 0, borders = 0;
+  yield ['Finding holes…', 0.93];
   for (const start of next.keys()) {
     while (next.get(start).length) {
       const loop = [start];
@@ -174,11 +186,19 @@ function isBorder(pts, area) {
 }
 
 /** Open the Repair panel: inspect the edited mesh. */
-export function openRepair(vs) {
+export async function openRepair(vs) {
   const d = vs.data();
   if (!d) return;
-  vs._repair = { geom: d.geom, report: analyze(d.geom), result: null, entry: null };
+  const report = await runBusy(vs.app, (tick) => drive(analyzeSteps(d.geom), tick));
+  if (!report || vs.mesh?.geometry !== d.geom) return;
+  vs._repair = { geom: d.geom, report, result: null, entry: null };
   vs.render();
+}
+
+/** The report again after ⌘Z / redo (with the progress card on a big mesh). */
+async function reinspect(vs, geom) {
+  const report = await runBusy(vs.app, (tick) => drive(analyzeSteps(geom), tick, 0, 1));
+  if (report && vs._repair?.geom === geom && vs.mesh?.geometry === geom) { vs._repair.report = report; vs.render(); }
 }
 
 /** The panel's body (empty when the panel is closed or something else happened since). */
@@ -230,11 +250,16 @@ function problemVerts(vs, r) {
   return out;
 }
 
-/** Fix the checked rows (see the top). One ⌘Z. */
+/** Fix the checked rows (see the top). One ⌘Z. The progress card shows while it works on a big mesh. */
 export function runRepair(vs) {
+  return runBusy(vs.app, (tick) => repairWork(vs, tick));
+}
+
+async function repairWork(vs, tick) {
   const app = vs.app, d = vs.data();
   if (!d) return;
-  const geom = d.geom, s = settings, r = analyze(geom);
+  const geom = d.geom, s = settings, r = await drive(analyzeSteps(geom), tick, 0, 0.4);
+  await tick('Rebuilding the mesh…', 0.45);
   const before = geomState(geom);
   const n = r.n, m = r.m, I = geom.index.array;
   const weld = s.repairWeld && r.near > 0, clean = s.repairClean, flip = s.repairFlip, loose = s.repairLoose;
@@ -330,10 +355,11 @@ export function runRepair(vs) {
     }
   }
   const changed = weld || removed || turned;
-  if (changed) { setGeomState(geom, mid); vs.changed(geom); }
+  if (changed) { await tick('Updating the mesh…', 0.55); setGeomState(geom, mid); vs.changed(geom); }
   // holes (on the repaired surface), filled by holes.js — its own ⌘Z is folded into this one
   let filled = 0, texUndo = null, textured = false;
   if (s.repairHoles && r.holes) {
+    await tick(`Filling ${r.holes.toLocaleString('en-US')} hole${r.holes > 1 ? 's' : ''}${s.repairTex ? ' and repainting them' : ''}…`, 0.6);
     const dd = vs.data(), all = new Uint8Array(dd.ng).fill(1);
     let area = 0;
     { const P = geom.attributes.position, J = geom.index.array, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
@@ -347,6 +373,7 @@ export function runRepair(vs) {
     }
   }
   if (!changed && !filled) { app.toast('Nothing to repair with the rows checked', '', 1800); return; }
+  await tick('Updating the mesh…', 0.75);
   const fin = geomState(geom);
   fin.index = new THREE.BufferAttribute(geom.index.array.slice(0, geom.index.count), 1);
   setGeomState(geom, fin); vs.changed(geom);
@@ -356,7 +383,7 @@ export function runRepair(vs) {
   if (turned) parts.push(`${turned.toLocaleString('en-US')} faces turned`);
   if (filled) parts.push(`${filled} hole${filled > 1 ? 's' : ''} filled${textured ? ' and repainted' : ''}`);
   const label = `Repair: ${parts.join(' · ')}`;
-  const swap = (st) => { setGeomState(geom, st); vs.changed(geom); if (vs.mesh?.geometry === geom) { vs.selectVerts([]); if (vs._repair?.geom === geom) vs._repair.report = analyze(geom); vs.render(); } };
+  const swap = (st) => { setGeomState(geom, st); vs.changed(geom); if (vs.mesh?.geometry === geom) { vs.selectVerts([]); if (vs._repair?.geom === geom) reinspect(vs, geom); vs.render(); } };
   vs.selectVerts([]);
   // the repainted texture (the fill's own material) goes back and forth with the shape
   const undo = () => {
@@ -366,7 +393,8 @@ export function runRepair(vs) {
   };
   const entry = { undo };
   app.pushUndo(entry);
-  vs._repair = { geom, report: analyze(geom), result: `Done — ${parts.join(' · ')}`, entry };
+  const report = await drive(analyzeSteps(geom), (t, f) => tick(t && `Checking the result: ${t[0].toLowerCase()}${t.slice(1)}`, f), 0.8, 1);
+  vs._repair = { geom, report, result: `Done — ${parts.join(' · ')}`, entry };
   vs.render(); app.renderSelection?.();
   app.toast(`${label} · ⌘Z undoes`, '', 2600);
 }
