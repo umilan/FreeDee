@@ -104,7 +104,7 @@ export class Outliner {
   /** Before the frame: draw the mask (only while something is outlined). */
   render() {
     if (this.dirty) this.mark();
-    this.active = this.marked.size > 0;
+    this.active = this.marked.size > 0 && !this.quiet?.(); // quiet: no outlines at all (walking with Nothing)
     if (!this.active) return;
     const v = this.viewer, r = v.renderer, scene = v.scene, cam = v.camera;
     const size = r.getDrawingBufferSize(new THREE.Vector2());

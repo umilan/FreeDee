@@ -1,6 +1,7 @@
 // FreeDee — app wiring: loading, walking, UI.
 import { setSvgChooser, askSvg } from './svgimport.js';
 import { PaintSave } from './paintsave.js';
+import { TexSave, putTexture } from './texsave.js';
 import { Decals } from './decal.js';
 import { openRepair as openRepairPanel } from './repair.js';
 import { Library } from './library.js';
@@ -90,7 +91,7 @@ import { planSave, chooseFile, saveEntry, saveFormat, planScene, saveScene } fro
 import { showSavePanel } from './savepanel.js';
 import { subdivideGeometry } from './subdivide.js';
 import { runBusy } from './busy.js';
-import { gifTexture, adoptGifClone, isGifTexture, tickGifs } from './gifanim.js';
+import { gifTexture, isGifTexture, tickGifs } from './gifanim.js';
 import { ObjectSymmetry, withMirrors } from './objsym.js';
 import { ToolDock } from './tooldock.js';
 import { PointSnap } from './snappoint.js';
@@ -201,6 +202,7 @@ class App {
     this.isTouch = isTouch;
     this.viewer = new Viewer($('#viewport'));
     this.viewer.outliner = new Outliner(this.viewer);
+    this.viewer.outliner.quiet = () => this.walkNothing(); // walking with Nothing (0): no selection or hover outline
     this.models = new ModelManager(this.viewer);
     this.input = new Input(this.viewer.renderer.domElement, $('#touch-ui'));
     this.input.hasSelection = () => !!this.tree?.selected;
@@ -261,7 +263,8 @@ class App {
     this.session = new Session(this);
     this.projects = new Projects(this); // every drop / open / New file: a new project, the open one put aside
     this.meshSave = new MeshSave(this); // mesh edits kept with the session
-    setSvgChooser((name) => { this.input.exitLock?.(); return askSvg(name); }); // opening an .svg: Shapes or Decal
+    setSvgChooser((name) => { this.input.exitLock?.(); return askSvg(name); }, () => !!this.session?.restoring); // opening an .svg: Shapes or Decal (a reload: as it came in)
+    this.texSave = new TexSave(this); // textures chosen with Replace texture (GIFs too) kept with the session
     this.paintSave = new PaintSave(this); // paint (brush strokes, baked decals) kept with the session
     // remember whether the last click was in a panel / tool bar (then A = fit view) or in the 3D view
 
@@ -2946,6 +2949,7 @@ class App {
         applyMovedPaths(entry, st.moved);
         await this.meshSave.restore(entry, st.geos); // edited meshes get their last shape back
         await this.paintSave.restore(entry, st.paints); // and their paint
+        await this.texSave.restore(entry, st.texs); // and the textures chosen for them
         if (!entry.rawSize.lengthSq()) { const bx = new THREE.Box3().setFromObject(entry.orient); if (!bx.isEmpty()) entry.rawSize = bx.getSize(new THREE.Vector3()).divideScalar(this.models.scaleOf(entry) || 1); } // a new scene: its size comes from what was added
         applyHiddenPaths(entry, st.hidden);
         applyLockedPaths(entry, st.locked);
@@ -3204,7 +3208,7 @@ class App {
     const tree = this.tree;
     if (!tree || tree.hoverRow) return;
     let target = null;
-    if (this.models.entries.length && !this.tool && !this.pegman?.armed) {
+    if (this.models.entries.length && !this.tool && !this.pegman?.armed && !this.walkNothing()) { // (Nothing: no hover)
       const walking = !this.mode.orbit;
       const pos = walking ? (this.input.locked || isTouch ? null : undefined) : this._mouse || undefined;
       if (pos !== undefined && !this.spacePan) {
@@ -3218,6 +3222,9 @@ class App {
     }
     if (target || this._viewHover) { tree.setHover(target); this._viewHover = !!target; }
   }
+
+  /** Walking / flying with the walk bar's Nothing (0): no hovering, no selecting, no outlines — just walking. */
+  walkNothing() { return !this.mode.orbit && !this.tool && !!this.walkNoTool; }
 
   /** Isolated: the grid moves under the isolated layer(s), centred, at their bottom. Otherwise back to the origin. */
   onIsolationChanged() {
@@ -3926,20 +3933,13 @@ class App {
       tex.name = file.name;
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = this.viewer.renderer.capabilities.getMaxAnisotropy();
+      const texKey = await this.texSave.store(file); // kept with the session (texsave.js)
       const made = new Map(), entries = new Set(), before = this.matState(sel);
       let n = 0;
       const swap = (m, e) => {
         if (!m || !('map' in m)) return m;
         if (made.has(m)) return made.get(m);
-        const c = m.clone(), t = tex.clone();
-        adoptGifClone(t); // (an animated GIF: the copy plays too)
-        const old = m.map;
-        // keep how the old texture sat on the model (glTF / USD textures are not flipped)
-        t.flipY = old ? old.flipY : !/^(glb|gltf|usd[azc]?)$/.test(e.formats?.[0] || '');
-        if (old) { t.wrapS = old.wrapS; t.wrapT = old.wrapT; t.repeat.copy(old.repeat); t.offset.copy(old.offset); t.rotation = old.rotation; t.center.copy(old.center); t.channel = old.channel; }
-        else { t.wrapS = t.wrapT = THREE.RepeatWrapping; if (c.color) c.color.set(0xffffff); }
-        t.needsUpdate = true;
-        c.map = t; c.needsUpdate = true;
+        const c = putTexture(m, tex, texKey, e); // (texsave.js: sitting as the old texture did)
         made.set(m, c);
         return c;
       };
@@ -3954,7 +3954,8 @@ class App {
       });
       for (const e of entries) applyLooks(e);
       this.recordMaterial(sel, before, 'Replace texture');
-      this.toast(`Texture ${file.name} on ${n} object${n === 1 ? '' : 's'}${isGifTexture(tex) ? ' — animated: it plays while walking' : ''} — ⌘S saves it into the file (not kept after a reload)`, '', 3500);
+      this.toast(`Texture ${file.name} on ${n} object${n === 1 ? '' : 's'}${isGifTexture(tex) ? ' — animated: it plays while walking' : ''} — ⌘S saves it into the file`, '', 3500);
+      this.session.saveState();
       this.renderSelection();
     };
     input.click();

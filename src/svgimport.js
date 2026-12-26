@@ -7,16 +7,39 @@
 import * as THREE from 'three';
 import { settings, setSetting } from './settings.js';
 
-let chooser = null;
-/** The app's question (returns 'shapes', 'decal' or null for cancelled). */
-export function setSvgChooser(fn) { chooser = fn; }
+let chooser = null, restoring = () => false;
+/** The app's question (returns 'shapes', 'decal' or null for cancelled), and whether a session is being restored. */
+export function setSvgChooser(fn, isRestoring) { chooser = fn; if (isRestoring) restoring = isRestoring; }
 
-/** Parse an .svg file (buffer) the way the user picks; returns a loader result or throws when cancelled. */
+// how each SVG came in (by its name and contents): a reload brings it back the same way without asking
+const CHOICES_KEY = '3dwalk.svgImports';
+const MAX_CHOICES = 300;
+const choices = () => { try { return JSON.parse(localStorage.getItem(CHOICES_KEY) || '{}'); } catch { return {}; } };
+function remember(key, how) {
+  const c = choices();
+  delete c[key]; c[key] = how; // (the newest last: the oldest go first when there are too many)
+  const keys = Object.keys(c);
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_CHOICES))) delete c[k];
+  try { localStorage.setItem(CHOICES_KEY, JSON.stringify(c)); } catch { /* full */ }
+}
+/** A short fingerprint of the file: its name, size and a hash of its text. */
+function svgKey(name, text) {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+  return `${name}|${text.length}|${(h >>> 0).toString(36)}`;
+}
+
+/**
+ * Parse an .svg file (buffer) the way the user picks; returns a loader result or throws when cancelled. Restoring
+ * the session: the way it came in last time (whatever Settings say now).
+ */
 export async function parseSvg(name, buffer, platefromCanvas) {
-  const text = new TextDecoder().decode(buffer);
-  let how = settings.svgImport;
+  const text = new TextDecoder().decode(buffer), key = svgKey(name, text);
+  let how = restoring() ? choices()[key] : null;
+  if (how !== 'shapes' && how !== 'decal') how = settings.svgImport;
   if (how !== 'shapes' && how !== 'decal') how = chooser ? await chooser(name) : 'shapes';
   if (!how) { const e = new Error('Cancelled'); e.name = 'AbortError'; throw e; }
+  remember(key, how);
   return how === 'decal' ? svgPlate(name, text, platefromCanvas) : svgShapes(name, text);
 }
 

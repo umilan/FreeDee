@@ -19,21 +19,49 @@ export function isAnimatedGif(buffer) {
  * frame 1; tickGifs() plays it.
  */
 export async function gifTexture(buffer, name = 'animation.gif') {
-  let g;
-  try { g = parseGif(new Uint8Array(buffer)); } catch (e) { console.warn('gif:', e); return null; }
-  if (g.frames.length < 2) return null;
-  const k = Math.min(1, MAX_SIDE / Math.max(g.width, g.height));
+  const got = (await browserFrames(buffer)) || (await ownFrames(buffer));
+  if (!got || got.frames.length < 2) { got?.frames.forEach((f) => f.bmp.close?.()); return null; }
+  const { width, height, frames } = got;
+  const k = Math.min(1, MAX_SIDE / Math.max(width, height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(g.width * k)); canvas.height = Math.max(1, Math.round(g.height * k));
+  canvas.width = Math.max(1, Math.round(width * k)); canvas.height = Math.max(1, Math.round(height * k));
   const ctx = canvas.getContext('2d');
-  const frames = [];
-  for (const f of g.frames) frames.push({ bmp: await createImageBitmap(new ImageData(f.rgba, g.width, g.height)), delay: f.delay });
   const tex = new THREE.CanvasTexture(canvas);
   tex.name = name; tex.colorSpace = THREE.SRGBColorSpace;
   const anim = { canvas, ctx, frames, i: -1, t: 0, texs: new Set([tex]), source: tex.source };
   draw(anim, 0);
   anims.add(anim); bySource.set(tex.source, anim);
   return tex;
+}
+
+/** The frames by the browser's own decoder (ImageDecoder, where there is one): { width, height, frames } or null. */
+async function browserFrames(buffer) {
+  if (typeof ImageDecoder === 'undefined') return null;
+  let dec = null;
+  try {
+    if (!(await ImageDecoder.isTypeSupported('image/gif'))) return null;
+    dec = new ImageDecoder({ data: buffer, type: 'image/gif' });
+    await dec.tracks.ready; await dec.completed;
+    const n = dec.tracks.selectedTrack?.frameCount || 0, frames = [];
+    let width = 0, height = 0, bytes = 0;
+    for (let i = 0; i < n && bytes < MAX_BYTES; i++) {
+      const { image } = await dec.decode({ frameIndex: i });
+      width = image.displayWidth; height = image.displayHeight; bytes += width * height * 4;
+      const d = (image.duration || 0) / 1000;
+      frames.push({ bmp: await createImageBitmap(image), delay: d < 20 ? 100 : d });
+      image.close();
+    }
+    return frames.length ? { width, height, frames } : null;
+  } catch (e) { console.warn('gif (browser):', e); return null; } finally { dec?.close(); }
+}
+
+/** The frames by our own decoder (parseGif below) — browsers without ImageDecoder. */
+async function ownFrames(buffer) {
+  let g;
+  try { g = parseGif(new Uint8Array(buffer)); } catch (e) { console.warn('gif:', e); return null; }
+  const frames = [];
+  for (const f of g.frames) frames.push({ bmp: await createImageBitmap(new ImageData(f.rgba, g.width, g.height)), delay: f.delay });
+  return { width: g.width, height: g.height, frames };
 }
 
 /** A copy of a GIF texture (texture.clone(), a cloned material's map): it plays too. Other textures: nothing. */
