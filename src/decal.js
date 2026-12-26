@@ -6,9 +6,12 @@
 // it). Object panel → Decal (an image plate selected): the switch and Depth (Shift: 5% steps); each one ⌘Z, kept
 // with the session ({ decal } step). Surfaces turned away from the plate get the picture the right way round too.
 // On: All layers, or Only these — picked in the view (Pick in view: each click adds or takes off a layer; Esc ends),
-// shown as chips (rec.only: their keys, model:path).
+// shown as chips (rec.only: their keys, model:path). Bake to paint layer: the decal becomes paint — drawn into the
+// paint layer of every surface it lies on (paintlayer.js, as the Paint brush paints), the decal is turned off and its
+// plate hidden; one ⌘Z brings it all back.
 import * as THREE from 'three';
 import { icon } from './icons.js';
+import { ensureLayer } from './paintlayer.js';
 
 const PLATES = new Set();          // plates that are (or were) decals
 const REAL = new WeakMap();        // plate → its own material while it stands in
@@ -125,6 +128,93 @@ export function decalGeometry(plate, depth, meshes, reach = null) {
   return geom;
 }
 
+const VS = `precision highp float;
+attribute vec3 position; attribute vec3 normal; attribute vec2 paintUv;
+uniform mat4 world; uniform mat3 nworld;
+varying vec3 vW; varying vec3 vN;
+void main() { vW = (world * vec4(position, 1.0)).xyz; vN = nworld * normal; gl_Position = vec4(paintUv * 2.0 - 1.0, 0.0, 1.0); }`;
+const FS = `precision highp float;
+uniform sampler2D map; uniform vec3 o; uniform vec3 ex; uniform vec3 ey; uniform vec3 ez; uniform vec4 box; uniform float D; uniform float cover; uniform vec4 tint;
+varying vec3 vW; varying vec3 vN;
+vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+void main() {
+  if (cover > 0.5) { gl_FragColor = vec4(1.0); return; }
+  vec3 p = vW - o;
+  float x = dot(p, ex) / dot(ex, ex), y = dot(p, ey) / dot(ey, ey), z = dot(p, ez);
+  float f = dot(normalize(vN), ez);
+  if (x < box.x || x > box.y || y < box.z || y > box.w || abs(z) > D || abs(f) < 0.08) { gl_FragColor = vec4(0.0); return; }
+  float u = (x - box.x) / (box.y - box.x), v = (y - box.z) / (box.w - box.z);
+  if (f < 0.0) u = 1.0 - u;
+  vec4 c = texture2D(map, vec2(u, v)) * tint;
+  gl_FragColor = vec4(toSrgb(c.rgb), c.a);
+}`;
+
+/** Draw the plate's decal into mesh's paint layer (L): rendered in the layer's texture space on the GPU. */
+function bakeInto(renderer, plate, real, depth, mesh, L) {
+  const g = mesh.geometry, uv = g.attributes[L.uvName || 'uv'];
+  if (!uv || !g.attributes.normal) return false;
+  const S = L.ctx.canvas.width, pj = projector(plate, depth);
+  const bg = new THREE.BufferGeometry();
+  bg.setAttribute('position', g.attributes.position); bg.setAttribute('normal', g.attributes.normal); bg.setAttribute('paintUv', uv);
+  if (g.index) bg.setIndex(g.index);
+  mesh.updateWorldMatrix(true, false);
+  const tint = new THREE.Vector4(1, 1, 1, real.opacity ?? 1);
+  if (real.color) { const c = real.color.clone(); tint.set(c.r, c.g, c.b, real.opacity ?? 1); }
+  const mat = new THREE.RawShaderMaterial({
+    vertexShader: VS, fragmentShader: FS, side: THREE.DoubleSide, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+    uniforms: {
+      map: { value: real.map }, o: { value: pj.o }, ex: { value: pj.ex }, ey: { value: pj.ey }, ez: { value: pj.ez },
+      box: { value: new THREE.Vector4(pj.x0, pj.x1, pj.y0, pj.y1) }, D: { value: pj.D }, cover: { value: 0 }, tint: { value: tint },
+      world: { value: mesh.matrixWorld }, nworld: { value: new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld) },
+    },
+  });
+  const scene = new THREE.Scene(), m = new THREE.Mesh(bg, mat), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+  m.frustumCulled = false; scene.add(m);
+  const rt = new THREE.WebGLRenderTarget(S, S, { type: THREE.UnsignedByteType, colorSpace: THREE.NoColorSpace });
+  const prevRT = renderer.getRenderTarget(), prevClear = renderer.getClearColor(new THREE.Color()), prevA = renderer.getClearAlpha(), prevAuto = renderer.autoClear;
+  const read = (cover) => {
+    mat.uniforms.cover.value = cover;
+    renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.autoClear = true;
+    renderer.render(scene, cam);
+    const buf = new Uint8Array(S * S * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, S, S, buf);
+    return buf;
+  };
+  let px, cov;
+  try { px = read(0); cov = read(1); } finally {
+    renderer.setRenderTarget(prevRT); renderer.setClearColor(prevClear, prevA); renderer.autoClear = prevAuto;
+    rt.dispose(); mat.dispose(); bg.dispose();
+  }
+  // a few texels past each piece's edge (texture filtering would show a seam): from the covered neighbours
+  for (let pass = 0; pass < 3; pass++) {
+    const nc = cov.slice(), np = px.slice();
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = (y * S + x) * 4;
+      if (cov[i + 3]) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const X = x + dx, Y = y + dy;
+        if (X < 0 || Y < 0 || X >= S || Y >= S) continue;
+        const j = (Y * S + X) * 4;
+        if (!cov[j + 3]) continue;
+        for (let q = 0; q < 4; q++) np[i + q] = px[j + q];
+        nc[i + 3] = 255; break;
+      }
+    }
+    px = np; cov = nc;
+  }
+  let any = false;
+  for (let i = 3; i < px.length; i += 4) if (px[i]) { any = true; break; }
+  if (!any) return false;
+  // onto the layer (rows flipped: the canvas's top is v = 1), over the paint it has
+  const cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const img = cv.getContext('2d').createImageData(S, S);
+  for (let y = 0; y < S; y++) img.data.set(px.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4);
+  cv.getContext('2d').putImageData(img, 0, 0);
+  L.ctx.drawImage(cv, 0, 0);
+  L.tex.needsUpdate = true;
+  return true;
+}
+
 export class Decals {
   constructor(app) {
     this.app = app;
@@ -234,6 +324,7 @@ export class Decals {
     return `<div class="divider"></div><div class="section-title">Decal</div>
       <div class="row"><label for="decal-on" title="Project the image onto the surfaces in front of and behind the plate, like a sticker — it follows the plate as you move, turn or size it">Decal on the surfaces</label><input id="decal-on" type="checkbox" class="switch" role="switch" data-decal-on${on ? ' checked' : ''}></div>
       ${on ? `${this.layersHtml(p)}<div class="paint-row paint-sliders"><label title="How far in front of and behind the plate the image reaches, as a share of the plate's size — less: only the nearest surface (Shift: 5% steps)">Depth <input type="range" data-decal-depth min="0.02" max="1" step="0.01" value="${d}"><output>${Math.round(d * 100)}%</output></label></div>
+      <div class="paint-row"><button type="button" class="btn small" data-decal-bake title="The decal becomes paint on the surfaces it lies on — drawn into their paint layer as the Paint brush paints (Material → Paint shows it, Clear takes it off); the decal turns off and its plate hides · ⌘Z brings it back">Bake to paint layer</button></div>
       <p class="muted decal-tip">Move, turn or size the plate (it shows see-through while selected): the decal follows. Shift: 5% steps.</p>` : ''}`;
   }
 
@@ -300,6 +391,7 @@ export class Decals {
       this.setOnly(p, only ? [] : null, only ? 'Decal: only these layers' : 'Decal: all layers');
       this.setPicking(only ? p : null);
     };
+    el.querySelector('[data-decal-bake]')?.addEventListener('click', () => this.bake(p));
     el.querySelector('[data-decal-pick]')?.addEventListener('click', () => this.setPicking(this.app.decalPick === p ? null : p));
     for (const b of el.querySelectorAll('[data-decal-rm]')) b.onclick = () => {
       const k = b.dataset.decalRm;
@@ -328,6 +420,38 @@ export class Decals {
         this.app.pushUndo({ undo });
       });
     }
+  }
+
+  /** Bake to paint layer: the decal drawn into the paint layer of each surface it lies on; decal off, plate hidden (one ⌘Z). */
+  bake(p) {
+    const app = this.app, rec = p.userData.decal, real = REAL.get(p) || p.material;
+    if (!rec?.on || !real?.map) return;
+    this.setPicking(null);
+    const only = rec.only ? new Set(rec.only) : null, all = this.targets(), mine = only ? all.filter((m) => only.has(this.keyOf(m))) : all;
+    const reach = [];
+    try { decalGeometry(p, rec.depth, mine, reach)?.dispose(); } catch (err) { console.warn(err); }
+    if (!reach.length) { app.toast('The decal lies on no surface — nothing to bake', 'warn', 2000); return; }
+    const saved = [], noUv = [];
+    for (const mesh of reach) {
+      const g = mesh.geometry;
+      if (!g.attributes.uv) { noUv.push(mesh); continue; }
+      const L = ensureLayer(g, mesh.userData.origMaterial ?? mesh.material, app.viewer.renderer);
+      const W = L.ctx.canvas.width, before = L.ctx.getImageData(0, 0, W, W);
+      let ok = false;
+      try { ok = bakeInto(app.viewer.renderer, p, real, rec.depth, mesh, L); } catch (err) { console.warn('decal bake', err); }
+      if (ok) saved.push({ L, before, after: L.ctx.getImageData(0, 0, W, W) });
+    }
+    if (!saved.length) { app.toast(noUv.length ? 'These surfaces have no texture coordinates to paint on' : 'Nothing baked', 'warn', 2400); return; }
+    const put = (k, on) => {
+      for (const x of saved) { x.L.ctx.putImageData(x[k], 0, 0); x.L.tex.needsUpdate = true; }
+      rec.on = on; p.visible = on;
+      app.session.saveState(); this.update(true); app.scheduleColliderRebuild?.(); app.tree.render(); app.renderSelection();
+    };
+    put('after', false);
+    const n = saved.length;
+    app.toast(`Decal baked into the paint layer of ${n} layer${n > 1 ? 's' : ''}${noUv.length ? ` (${noUv.length} without texture coordinates skipped)` : ''} — its plate is hidden · ⌘Z undoes`, '', 3200);
+    const undo = () => { put('before', true); app.toast('Bake undone', '', 1000); return () => { put('after', false); return undo; }; };
+    app.pushUndo({ undo });
   }
 
   /** The switch: the plate a decal or a plate again (one ⌘Z, kept with the session). */
