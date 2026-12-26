@@ -4355,6 +4355,10 @@ class App {
         case 'settings': this.toggleRightTab('settings'); break;
         case 'measure': if (!this.meshEdit && !this.mode.orbit) this.setTool(this.tool === 'measure' ? null : 'measure'); else this.oselKey('marquee'); break; // M: marquee (walking: measure)
         case 'grid': setSetting('grid', !settings.grid); break;
+        case 'groundPlane': // ⌘; : the solid ground plane on / off (as Scene → Ground plane)
+          setSetting('groundVisible', !settings.groundVisible); this.renderScene?.();
+          this.toast(settings.groundVisible ? 'Ground plane on (⌘; hides it)' : 'Ground plane off', '', 1000);
+          break;
         case 'selectChild': {
           const o = this.tree.selected;
           if (!o) break;

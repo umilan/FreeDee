@@ -43,6 +43,12 @@ export class Input extends EventTarget {
         if (!e.repeat) this.emit('action', 'grid');
         return;
       }
+      // Cmd+; (Ctrl+;) shows/hides the ground plane (the key by its place, or one that types ;)
+      if ((e.code === 'Semicolon' || e.key === ';') && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        if (!e.repeat) this.emit('action', 'groundPlane');
+        return;
+      }
       // Cmd+Shift+H (Ctrl+Shift+H) hides / shows the selected object, like Figma
       if (e.code === 'KeyH' && e.shiftKey && (e.metaKey || e.ctrlKey) && !isTyping(e)) {
         e.preventDefault();
