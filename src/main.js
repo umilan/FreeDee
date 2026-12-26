@@ -1,4 +1,5 @@
 // FreeDee — app wiring: loading, walking, UI.
+import { setSvgChooser, askSvg } from './svgimport.js';
 import { PaintSave } from './paintsave.js';
 import { Decals } from './decal.js';
 import { openRepair as openRepairPanel } from './repair.js';
@@ -258,6 +259,7 @@ class App {
     this.session = new Session(this);
     this.projects = new Projects(this); // every drop / open / New file: a new project, the open one put aside
     this.meshSave = new MeshSave(this); // mesh edits kept with the session
+    setSvgChooser((name) => { this.input.exitLock?.(); return askSvg(name); }); // opening an .svg: Shapes or Decal
     this.paintSave = new PaintSave(this); // paint (brush strokes, baked decals) kept with the session
     // remember whether the last click was in a panel / tool bar (then A = fit view) or in the 3D view
 
@@ -1723,6 +1725,7 @@ class App {
     rows.push(check('gyro', 'Gyroscope look'));
     rows.push('<div class="divider"></div><div class="section-title">Loading</div>');
     rows.push(check('restoreLast', 'Autosave: reopen the last files, edits & view on start'));
+    rows.push(select('svgImport', 'SVG files', [['ask', 'Ask'], ['shapes', 'Shapes (to extrude)'], ['decal', 'Decal (image plate)']]));
     rows.push(select('maxPoints', 'Max points per cloud', [[1e6, '1 M'], [3e6, '3 M'], [5e6, '5 M'], [1e7, '10 M'], [2e7, '20 M'], [5e7, '50 M']]));
     rows.push('<div class="divider"></div><div class="section-title">Advanced</div>');
     rows.push(slider('iconStroke', 'Icon line thickness', 1, 3, 0.25, 'px'));
@@ -2800,7 +2803,7 @@ class App {
     if (this.busy) return;
     const groups = groupFiles(files);
     // images alone: plates added to the scene
-    const onlyImages = files.every((f) => IMAGE_EXTS.includes(f.path.split('.').pop().toLowerCase()));
+    const onlyImages = files.every((f) => [...IMAGE_EXTS, 'svg'].includes(f.path.split('.').pop().toLowerCase())); // (an SVG too: added to the scene)
     if (onlyImages || !this.models.entries.length) add = add || onlyImages;
     if (!add) await this.newProject();
     const mode = add && this.models.entries.length ? 'add' : 'replace';
@@ -2969,6 +2972,7 @@ class App {
       this.session.changed();
       if (opts.quiet) { this.updateHud(); return true; }
       const d = entry.detected;
+      if (entry.format === 'svg' || /\.svg$/i.test(entry.name || '')) { let plate = false; entry.inner.traverse((o) => { if (o.userData.imagePlate) plate = true; }); this.toast(plate ? `SVG added as an image plate · ${entry.name} · Object panel → Decal puts it on the surfaces under it` : `SVG added as shapes · ${entry.name} · double-click it, select faces and Extrude`, '', 3600); this.updateHud(); return true; }
       if (/^(png|jpe?g|webp|gif|bmp|avif)$/i.test(entry.format || '') || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(entry.name || '')) { this.toast(`Image added as a plate · ${entry.name} · the longer side is 1 m (Size in Transform to change it)`, '', 3000); this.updateHud(); return true; }
       this.toast(`Units: 1 unit = ${unitLabel(d.mpu)} — ${d.source}`, d.confidence === 'low' || d.method === 'corrected' ? 'warn' : '', d.method === 'corrected' ? 9000 : 6000);
       if (entry.decimated) this.toast(`Large point cloud: showing ${entry.stats.points.toLocaleString()} of ${entry.totalPoints.toLocaleString()} points (see Settings)`, 'warn', 6000);

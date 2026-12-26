@@ -333,7 +333,7 @@ export function quadInfo(geom) {
   if ((!q0?.length && !g0?.length) || !geom.index) return null;
   const idx = geom.index, ver = `${idx.version}:${idx.count}`;
   let c = infoCache.get(geom);
-  if (c?.q0 === q0 && c.g0 === g0 && c.ver === ver) return c.p.length ? c : null;
+  if (c && c.q0 === q0 && c.g0 === g0 && c.ver === ver) return c.p.length ? c : null;
   const cand = [];
   if (q0) for (let i = 0; i + 3 < q0.length; i += 4) cand.push([q0[i], q0[i + 1], q0[i + 2], q0[i + 3]]);
   if (g0) for (let i = 0; i < g0.length;) { const n = g0[i]; if (!(n >= 3)) break; cand.push(Array.from(g0.slice(i + 1, i + 1 + n))); i += n + 1; }

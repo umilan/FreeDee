@@ -1,4 +1,5 @@
 // File gathering (drag & drop, folders, ZIP) and format dispatch.
+import { parseSvg } from './svgimport.js';
 import * as THREE from 'three';
 import { unzipSync } from 'three/addons/libs/fflate.module.js';
 import { parseLAS, parseXYZ, finishPoints, fixSplatColors } from './pointclouds.js';
@@ -8,7 +9,7 @@ const LIBS = new URL('../vendor/three/addons/libs/', import.meta.url).href;
 
 /** Main (loadable) formats, in priority order. Everything else is treated as a resource (textures, .bin, .mtl…). */
 export const MODEL_EXTS = ['gltf', 'glb', 'usdz', 'usda', 'usdc', 'usd', 'fbx', 'obj', 'dae', '3mf', 'stl', 'ply',
-  'pcd', 'xyz', 'pts', 'csv', 'txt', 'asc', 'las', 'laz', '3ds', 'wrl', 'vrml', 'amf', 'vtk', 'vtp', 'kmz'];
+  'pcd', 'xyz', 'pts', 'csv', 'txt', 'asc', 'las', 'laz', '3ds', 'wrl', 'vrml', 'amf', 'vtk', 'vtp', 'kmz', 'svg'];
 const POINT_TEXT_EXTS = ['xyz', 'pts', 'csv', 'txt', 'asc'];
 /** Images dropped on their own (no model with them) open as flat plates; beside a model they are its textures. */
 export const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif'];
@@ -22,11 +23,15 @@ async function imagePlate(name, buffer) {
   cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
   cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
   bmp.close?.();
+  return plateFromCanvas(name, cv, /\.(png|webp|gif|avif)$/i.test(name));
+}
+
+/** A plate showing a canvas (alpha: see-through where the picture is). */
+function plateFromCanvas(name, cv, alpha) {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.name = basename(name);
   const aspect = cv.width / cv.height, w = aspect >= 1 ? 1 : aspect, h = aspect >= 1 ? 1 / aspect : 1;
   const geom = new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0); // standing on its bottom edge
-  const alpha = /\.(png|webp|gif|avif)$/i.test(name);
   const mat = new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, transparent: alpha, alphaTest: alpha ? 0.01 : 0, name: basename(name).replace(/\.[^.]+$/, '') });
   const mesh = new THREE.Mesh(geom, mat);
   mesh.name = basename(name);
@@ -231,6 +236,7 @@ async function parseModel({ name, buffer, manager, path, renderer, onProgress, f
   const e = ext(name);
   const opts = { maxPoints: settings.maxPoints, onProgress };
   if (IMAGE_EXTS.includes(e)) return imagePlate(name, buffer);
+  if (e === 'svg') return parseSvg(name, buffer, plateFromCanvas); // shapes or a decal plate (svgimport.js)
   switch (e) {
     case 'gltf': case 'glb': {
       const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');

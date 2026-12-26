@@ -2268,3 +2268,9 @@ body.phone-up #tab-design.bar-under-head > :is(#rail-bar-tools, #rail-tools) { d
 .decal-chip .icon-btn svg { width: 12px; height: 12px; }
 [data-decal-pick] svg { width: 14px; height: 14px; }
 body.decal-pick #viewport canvas { cursor: copy !important; }
+/* SVG import: Shapes or Decal */
+.svg-ask-opts { display: flex; flex-direction: column; gap: 8px; }
+.svg-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 8px; border: var(--border); background: var(--surface-hover); color: var(--text); font: inherit; cursor: pointer; }
+.svg-opt:hover, .svg-opt:focus-visible { border-color: var(--accent); background: var(--surface-active); }
+.svg-opt b { font-size: 13px; }
+.svg-opt span { font-size: 12px; color: var(--text-dim); line-height: 1.4; }

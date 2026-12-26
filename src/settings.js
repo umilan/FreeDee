@@ -153,6 +153,7 @@ export const DEFAULTS = {
   pointSize: 1.0,        // multiplier on the auto-estimated point size
   maxPoints: isTouch ? 3_000_000 : 10_000_000,
   replaceOnLoad: true,
+  svgImport: 'ask',     // opening an .svg: 'ask', 'shapes' (flat geometry to extrude) or 'decal' (an image plate)
   loadMode: 'ask',       // opening files while a model is open: 'ask', 'add' (to the scene) or 'replace'
   playAnimations: true,
   saveFormat: '',         // Save as…: the last format chosen ('' = the model's own)
