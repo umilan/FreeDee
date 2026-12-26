@@ -43,6 +43,7 @@ const P = {
   symmetry: '<path d="m3 7 5 5-5 5V7"/><path d="m21 7-5 5 5 5V7"/><path d="M12 20v2"/><path d="M12 14v2"/><path d="M12 8v2"/><path d="M12 2v2"/>', // flip-horizontal-2: mirror
   grow: '<path d="m15 15 6 6"/><path d="m15 9 6-6"/><path d="M21 16v5h-5"/><path d="M21 8V3h-5"/><path d="M3 16v5h5"/><path d="m3 21 6-6"/><path d="M3 8V3h5"/><path d="M9 9 3 3"/>', // expand: grow the selection
   shaper: '<rect width="18" height="18" x="3" y="3" rx="1"/><circle cx="12" cy="12" r="4"/><path d="M3 3l6.2 6.2M21 3l-6.2 6.2M3 21l6.2-6.2M21 21l-6.2-6.2"/>', // the app's own: a face with a circle joined to its corners
+  slide: '<rect width="18" height="18" x="3" y="3" rx="1"/><path d="M9 3v18" stroke-dasharray="2 2"/><path d="M15 3v18"/><path d="M11 12h6m-2-2 2 2-2 2"/>', // the app\'s own: a face with an edge slid across
   weld: '<path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/>', // Lucide flame
   toolbox: '<path d="M3 10h18v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="m3 10 2-4h14l2 4"/><path d="M9 6V4h6v2"/><path d="M3 14h7"/><path d="M14 14h7"/><rect width="4" height="3" x="10" y="12.5" rx="0.5"/>', // the app's own: a toolbox
   selPoint: '<path d="M7 5h12v14H5V7" opacity=".45"/><circle cx="5" cy="5" r="2.5" fill="currentColor"/>', // the app's own: a corner point

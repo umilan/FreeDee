@@ -353,6 +353,7 @@ class App {
         ['opExtrude', 'extrude', 'Extrude (E) — drag the blue arrow (or a selected face) out along the normal'],
         ['opInset', 'inset', 'Inset (I) — drag the dot on a face\'s side into the face'],
         ['opBevel', 'bevel', 'Bevel (B) — drag the dot on an edge off it'],
+        ['opSlide', 'slide', 'Slide — drag the dot on an edge to either side: a copy of it slides into that face and splits it'],
         ['opShaper', 'shaper', 'Face Shaper — a circle, square or N-gon in the middle of each selected face, joined to its sides; Shape, Size and Rotation in the panel then adjust it'],
         ['opWeld', 'weld', 'Weld (X) — merge the selected points that are close together; its Distance slider in the panel then adjusts it'],
         ['opSculpt', 'sculpt', 'Sculpt (S) — brush over the surface to shape it: Draw, Smooth, Flatten, Grab'],
@@ -472,7 +473,7 @@ class App {
       case 'meSym': this.vsel.toggleSym(); break; // on/off: its axis and offset in the panel's Symmetry section
       case 'opShaper': makeShaper(this.vsel); break; // done to the selected faces at once; the panel's Face Shaper section adjusts it
       case 'opWeld': this.vsel.weld(); break; // done to the selection at once; the panel's Weld section adjusts it
-      case 'opExtrude': case 'opInset': case 'opBevel': case 'opDraw': case 'opSculpt': this.meshOpTool(id.slice(2).toLowerCase()); break;
+      case 'opExtrude': case 'opInset': case 'opBevel': case 'opSlide': case 'opDraw': case 'opSculpt': this.meshOpTool(id.slice(2).toLowerCase()); break;
       case 'pick': if (this.boolTool.open === 'cut') { this.boolTool.close(); break; } // Cut open: Select closes it
         if (isTouch && !this.meshEdit && (!this.tool || this.tool === 'osel')) this.showToolMenu('pick', $('#osel-menu').hidden); else this.setTool(null); break; // touch (no hover): a tap on the active Select opens its menu
       case 'edit': this.setMode('orbit'); break; // the 3D view (keeps the tool)

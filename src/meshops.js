@@ -11,6 +11,7 @@ import { geomState, setGeomState } from './geomstate.js';
 import { combine } from './boolean.js';
 import { rebuildPolygons } from './polyrebuild.js';
 import { growOnce } from './grow.js';
+import { slideHandle, slideEdge } from './slide.js';
 /** The Shift step of a drag: the gizmo's (1 cm × the Shift step setting; Smart Shift: by the zoom). */
 const shiftStep = (app) => app.gizmo?.shiftStep?.() || 0.01 * (settings.shiftMult || 10);
 
@@ -424,6 +425,7 @@ export const MESH_OPS = [
   ['extrude', 'Extrude', 'extrude', 'E', 'Drag the blue arrow (or a selected face or edge) to pull it out — each along its own normal; W: one direction'],
   ['inset', 'Inset', 'inset', 'I', 'Drag the dot on a face\'s side into the face (or a selected face towards its middle)'],
   ['bevel', 'Bevel', 'bevel', 'B', 'Drag the dot on an edge off it, or the dot on a point into its corner (or drag on the selection): edges become a slanted face, points get their corner cut off — wider the further you go'],
+  ['slide', 'Slide', 'slide', '', 'Drag the dot on an edge to either side: a copy of the edge slides into that face and splits it (no ring of new faces)'],
   ['draw', 'Draw', 'pen', 'D', 'Free: click points on a plane facing you (the first point closes a face; double-click / Enter: a line). On mesh: drag across the faces to cut them along the stroke'],
   ['sculpt', 'Sculpt', 'sculpt', 'S', 'Brush over the surface to shape it — Draw pushes out (Shift) or in (Alt), Smooth evens it, Flatten levels it, Grab drags it · [ ] size · a pen\'s pressure sets the strength'],
 ];
@@ -464,6 +466,7 @@ export function bindMeshTools(app) {
       handle.drag(e);
       return;
     }
+    if ((settings.meshOp || 'extrude') === 'slide') return; // Slide: only its dot drags (a press elsewhere selects / orbits)
     const h = vs.count ? vs.elementAt(e.clientX, e.clientY) : null;
     if (!h || !h.groups.every((g) => vs.sel[g])) return; // not on the selection: select / orbit as usual
     e.preventDefault(); e.stopImmediatePropagation();
@@ -752,7 +755,7 @@ export function bevel(app, drag = null, opts = {}) {
 }
 
 /** Where along the axis {o, n} (the scene) the pointer at x, y is: the nearest point of the line to the pointer's ray. */
-function axisAt(app, axis, x, y) {
+export function axisAt(app, axis, x, y) {
   const cam = app.viewer.camera, r = app.viewer.renderer.domElement.getBoundingClientRect();
   const rc = new THREE.Raycaster();
   rc.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), cam);
@@ -872,6 +875,7 @@ class MeshHandle {
       this.hov = { kind: 'dot', axis: { o: mid, n: this.inward(d, c, a, b, M) }, groups: [...new Set(c)], type: 'face', d };
       return;
     }
+    if (op === 'slide') { this.hov = slideHandle(this, d, a, b); return; } // (the dot on the edge: drag it to either side)
     // bevel: the edge needs a face on both sides; the dot goes off it between them
     const fs = this.edgeFaces(d).get(ek(a, b)), F = vs.elements(d).faces;
     if (!fs || fs.length !== 2) { this.hov = null; return; }
@@ -925,6 +929,12 @@ class MeshHandle {
     if (this.op === 'extrude' && vs.count) { const ax = this.frame(); return ax && { kind: 'arrow', axis: ax, sel: true }; }
     const h = this.hov;
     if (h && (h.d !== vs.data())) return (this.hov = null); // the points changed
+    if (!h && this.op === 'slide' && vs.selType === 'edge' && vs.count === 2) { // one edge selected: its dot without hovering
+      const d = vs.data(), two = [];
+      for (let g = 0; d && g < d.ng && two.length < 3; g++) if (vs.sel[g]) two.push(g);
+      if (two.length === 2 && (this.selSlide?.d !== d || this.selSlide.groups.join() !== two.join())) this.selSlide = slideHandle(this, d, two[0], two[1]) || { d, groups: two, none: true };
+      return two.length === 2 && !this.selSlide.none ? this.selSlide : null;
+    }
     return h;
   }
 
@@ -994,7 +1004,7 @@ class MeshHandle {
     const k = h.k || 1;
     const opts = { axis: this.drag0.axis, k, onDist: (dist) => { this.off = dist / k; }, onEnd: end };
     const op = this.op;
-    if (op === 'bevel') bevel(app, e, opts); else extrude(app, op, e, opts);
+    if (op === 'bevel') bevel(app, e, opts); else if (op === 'slide') slideEdge(app, e, { ...opts, edge: h.slide }); else extrude(app, op, e, opts);
     if (!vs._extrude) end(); // it did not start
   }
 }
