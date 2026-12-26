@@ -13,6 +13,15 @@ import { Brush, Evaluator, ADDITION, SUBTRACTION, INTERSECTION } from 'three-bvh
 import { settings, setSetting } from './settings.js';
 import { buildPrimitive, primParams } from './primitives.js';
 import { markEdited, isEdited } from './meshsave.js';
+import { runBusy } from './busy.js';
+
+export const BUSY_TRIS = 20000; // a Boolean or Cut on more triangles than this shows the progress card
+/** Triangles in the given objects (all their meshes). */
+export function trisOf(objs) {
+  let n = 0;
+  for (const o of objs) o.traverse((x) => { const g = x.isMesh && x.geometry; if (g?.attributes?.position) n += (g.index ? g.index.count : g.attributes.position.count) / 3; });
+  return Math.round(n);
+}
 
 const OPS = { union: ADDITION, subtract: SUBTRACTION, intersect: INTERSECTION };
 const SIGN = { union: '+', subtract: '−', intersect: '∩' };
@@ -277,8 +286,8 @@ export class BooleanTool {
     };
     el.querySelector('[data-bool-keep]')?.addEventListener('change', (e) => setSetting('boolKeep', e.target.checked));
     for (const x of el.querySelectorAll('[data-bool-close]')) x.addEventListener('click', () => this.close());
-    el.querySelector('[data-bool-do]')?.addEventListener('click', () => this.runBoolean());
-    el.querySelector('[data-cut-do]')?.addEventListener('click', () => this.runCut());
+    el.querySelector('[data-bool-do]')?.addEventListener('click', () => this.runBooleanBusy());
+    el.querySelector('[data-cut-do]')?.addEventListener('click', () => this.runCutBusy());
     el.querySelector('[data-cut-flip]')?.addEventListener('click', () => { if (!this.helper) return; this.helper.rotateX(Math.PI); this.helper.updateMatrixWorld(true); this.app.gizmo.sync(); });
     el.querySelector('[data-cut-fit]')?.addEventListener('click', () => { this.fitCutter(); this.app.gizmo.sync(); });
   }
@@ -290,6 +299,21 @@ export class BooleanTool {
   }
 
   // ------------------------------------------------------------------ Boolean
+
+  /** Boolean with the progress card (busy.js) when the shapes are big: it can't say how far it is, so the bar moves. */
+  runBooleanBusy() {
+    const parts = this.parts(), tris = trisOf(parts);
+    if (tris < BUSY_TRIS) { this.runBoolean(); return; }
+    const op = settings.boolOp || 'subtract';
+    runBusy(this.app, async () => this.runBoolean(), `${OP_LABEL[op] || 'Combining'}: ${parts.length} shapes · ${tris.toLocaleString('en-US')} triangles…`);
+  }
+
+  /** Cut / Crop / Split with the progress card when big: a step per object cut. */
+  runCutBusy() {
+    const parts = this.parts(), tris = trisOf(parts);
+    if (tris < BUSY_TRIS) { this.runCut(); return; }
+    runBusy(this.app, (tick) => this.runCut(tick), `Cutting ${parts.length > 1 ? `${parts.length} objects` : 'the object'}…`);
+  }
 
   runBoolean() {
     const app = this.app, parts = this.parts(), op = settings.boolOp || 'subtract', keep = !!settings.boolKeep;
@@ -410,12 +434,13 @@ export class BooleanTool {
     return { shape: 'box', W: new THREE.Matrix4().compose(p.clone().addScaledVector(n, L / 2), q, new THREE.Vector3(L, L, L)) };
   }
 
-  runCut() {
+  async runCut(tick = null) {
     const app = this.app, parts = this.parts(), mode = settings.cutMode || 'cut';
     if (!parts.length || !this.helper) return;
     const { shape, W } = this.cutterNow(parts);
     const steps = [];
-    for (const T of parts) {
+    for (const [k, T] of parts.entries()) {
+      if (tick && parts.length > 1) await tick(`Cutting ${T.name || 'object'} (${k + 1} of ${parts.length})…`, k / parts.length);
       T.parent.updateWorldMatrix(true, false); T.updateMatrix();
       const e = app.models.entryOf(T);
       const op = { cut: app.layerPath(e, T), shape, mode, am: arr(T.matrix), ra: itemsOf(T, T.parent).map((x) => arr(x.rel)), m: arr(T.parent.matrixWorld.clone().invert().multiply(W)) };

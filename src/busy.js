@@ -11,7 +11,7 @@ const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r,
  * known) and lets the page paint when the slice is used up. One long operation at a time: returns undefined
  * (and does nothing) while another runs. The card goes away at the end, also on an error.
  */
-export async function runBusy(app, fn) {
+export async function runBusy(app, fn, now = null) {
   if (app._busyOp) { app.toast('Still working on the last one…', '', 1200); return undefined; }
   const t0 = performance.now();
   let last = t0, shown = false, text = 'Working…', frac = null;
@@ -24,6 +24,9 @@ export async function runBusy(app, fn) {
     if (now - last > SLICE) { await frame(); last = performance.now(); }
   };
   app._busyOp = true;
+  // now: one long step that can't report how far it is (a Boolean, a big mesh's preparing) — the card shows at
+  // once with this text and a moving bar, and gets painted before the work starts
+  if (now) { shown = true; text = now; document.body.classList.add('busy-op'); app.progress(text, null); await frame(); await frame(); last = performance.now(); }
   try { return await fn(tick); } finally {
     app._busyOp = false;
     if (shown) { app.doneLoading(); document.body.classList.remove('busy-op'); }

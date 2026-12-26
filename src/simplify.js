@@ -19,6 +19,9 @@ import { icon } from './icons.js';
 import { symPlane, mirrorPoint } from './symmetry.js';
 import { RefineStroke } from './refine.js';
 import { geomState, setGeomState } from './geomstate.js';
+import { runBusy } from './busy.js';
+
+const PREP_BUSY_TRIS = 150000; // a mesh bigger than this gets ready with the progress card when Simplify is turned on
 
 const state = new WeakMap();      // geometry → persistent work state (see prepare)
 const simplified = new WeakSet(); // geometries with unused vertices (the exporter compacts them)
@@ -101,8 +104,20 @@ export class Simplifier {
     this.picking = false;
     if (!on) this.mod = null;
     if (!on) { this.endStroke(); this.ring.hidden = true; }
-    else this.render();
+    else { this.render(); this.prepareBusy(this.app.meshEdit); }
     document.body.classList.toggle('tool-simplify', on);
+  }
+
+  /** Get a big mesh ready before the first stroke (welding, the point grid) with the progress card (busy.js), so the
+   *  first dab doesn't freeze the view without a word. Small meshes get ready at the first stroke as before. */
+  prepareBusy(mesh) {
+    const g = mesh?.isMesh && mesh.geometry;
+    if (!g?.attributes?.position) return;
+    const w = state.get(g);
+    if (w && w.attr === g.index && w.attr.array === w.full) return; // (ready)
+    const tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
+    if (tris < PREP_BUSY_TRIS) return;
+    runBusy(this.app, async () => { this.prepare(mesh); }, `Getting ${Math.round(tris).toLocaleString('en-US')} triangles ready for Simplify…`);
   }
 
   // ---------------------------------------------------------------- UI

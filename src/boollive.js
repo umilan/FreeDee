@@ -8,7 +8,8 @@
 // the session ({ boolg } / { boolApply } steps); saving a file writes the result.
 import * as THREE from 'three';
 import { settings, setSetting } from './settings.js';
-import { meshesOf, itemsOf, combine } from './boolean.js';
+import { meshesOf, itemsOf, combine, trisOf, BUSY_TRIS } from './boolean.js';
+import { runBusy } from './busy.js';
 
 const GROUPS = new Set();          // every live Boolean group made or replayed
 const REAL = new WeakMap();         // a hidden / see-through object mesh → its own material(s)
@@ -103,7 +104,7 @@ export class LiveBoolean {
       e.deleted.push(op);
       registerBoolGroup(g, op);
     }, { select: () => [g], expand: () => [g] });
-    this.update(true);
+    this.busyUpdate(g);
     app.toast(`Boolean: ${OP_LABEL[g.userData.boolLive.op]} — the group shows the result; Apply makes it a mesh · ⌘Z undoes`, '', 2600);
   }
 
@@ -111,14 +112,30 @@ export class LiveBoolean {
   setOp(g, op) {
     const app = this.app, rec = g.userData.boolLive, was = rec.op;
     if (was === op) return;
-    const put = (v) => { rec.op = v; setSetting('boolOp', v); app.session.saveState(); this.update(true); app.renderSelection(); };
+    const put = (v) => { rec.op = v; setSetting('boolOp', v); app.session.saveState(); this.busyUpdate(g); app.renderSelection(); };
     put(op);
     const undo = () => { put(was); app.toast(`Undone: ${OP_LABEL[op]}`, '', 1000); return () => { put(op); return undo; }; };
     app.pushUndo({ undo });
   }
 
-  /** Apply: the result becomes a plain mesh in the group's place (one ⌘Z, kept with the session). */
+  /** The result worked out now — with the progress card first when the shapes are big (busy.js; the frame loop
+   *  waits meanwhile, so the card gets painted before the work). */
+  busyUpdate(g) {
+    const tris = trisOf(this.operandsOf(g));
+    if (tris < BUSY_TRIS || this.app._busyOp) { this.update(true); return; }
+    this.hold = true;
+    runBusy(this.app, async () => { this.hold = false; this.update(true); }, `${OP_LABEL[g.userData.boolLive.op] || 'Boolean'}: ${tris.toLocaleString('en-US')} triangles…`).finally(() => { this.hold = false; });
+  }
+
+  /** Apply: the result becomes a plain mesh in the group's place (one ⌘Z, kept with the session). With the progress
+   *  card when big. */
   apply(g) {
+    const tris = trisOf(this.operandsOf(g));
+    if (tris < BUSY_TRIS) { this.applyNow(g); return; }
+    runBusy(this.app, async () => this.applyNow(g), `Applying the Boolean: ${tris.toLocaleString('en-US')} triangles…`);
+  }
+
+  applyNow(g) {
     const app = this.app, e = app.models.entryOf(g), par = g.parent;
     if (!e || !par) return;
     let m;
@@ -181,7 +198,7 @@ export class LiveBoolean {
       for (const o of ops) for (const m of meshesOf(o)) key += `|${m.geometry.uuid}:${m.geometry.attributes.position?.version || 0}:${m.matrixWorld.elements.map((v) => v.toFixed(5)).join(',')}`;
       let r = this.results.get(g);
       if (!r) this.results.set(g, (r = { mesh: null, key: '', t: 0 }));
-      if (r.key !== key && (force || now - r.t > 90)) {
+      if (r.key !== key && !this.hold && (force || now - r.t > 90)) { // (hold: the progress card gets painted first)
         r.key = key; r.t = now; r.err = false;
         let m = null;
         try { m = resultOf(g); } catch (err) { console.warn('boolean', err); r.err = true; }
