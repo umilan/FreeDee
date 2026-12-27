@@ -1,9 +1,14 @@
 // Materials tab (left panel, beside Layers): every material the open models use, one row each, like a list of
 // variables. Rows group what looks the same (the same key as Select same material: texture image, else colour and
 // kind of shading, or the look). A click selects every layer with that material; Shift / ⌘ adds or removes it.
-// Rows of the materials in the current selection show as selected.
+// Rows of the materials in the current selection show as selected. On top, the behaviour folders (Bendable,
+// Breakable, Solid: behave.js) — drag rows into one to give their material that behaviour, out to clear it.
 import { lookInfo, effectiveLook, copySource } from './looks.js';
 import { settings, setSetting } from './settings.js';
+import { BEHAVIOURS, behaviourOf, setBehaviour } from './behave.js';
+import { icon } from './icons.js';
+
+const DRAG = 'application/x-freedee-material';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const isMesh = (m) => m.isMesh && !m.userData.lookPart && !m.userData.measurePart && !m.userData.symPlane;
@@ -66,7 +71,57 @@ export class MaterialsPanel {
       this.hover(row ? this.rows[+row.dataset.i] : null);
     });
     this.list.addEventListener('pointerleave', () => this.hover(null));
+    // folders: a click opens / closes one; rows dragged onto a folder get its behaviour, onto the rest: none
+    this.closed = new Set();
+    this.list.addEventListener('click', (ev) => {
+      const f = ev.target.closest('.mat-folder');
+      if (!f) return;
+      const id = f.dataset.behave;
+      if (this.closed.has(id)) this.closed.delete(id); else this.closed.add(id);
+      this.render();
+    });
+    this.list.addEventListener('dragstart', (ev) => {
+      const row = ev.target.closest?.('.mat-row');
+      if (!row) return;
+      const r = this.rows[+row.dataset.i];
+      const many = row.classList.contains('selected') ? [...this.list.querySelectorAll('.mat-row.selected')].map((x) => +x.dataset.i) : [+row.dataset.i]; // (a selected row carries every selected one)
+      ev.dataTransfer.setData(DRAG, JSON.stringify(many.map((i) => this.rows[i]?.key).filter(Boolean)));
+      ev.dataTransfer.effectAllowed = 'move';
+      if (r) this.list.classList.add('dragging');
+    });
+    this.list.addEventListener('dragend', () => { this.list.classList.remove('dragging'); this.mark(null); });
+    this.list.addEventListener('dragover', (ev) => {
+      if (![...(ev.dataTransfer?.types || [])].includes(DRAG)) return;
+      const z = this.dropZone(ev);
+      if (!z) return;
+      ev.preventDefault(); ev.dataTransfer.dropEffect = 'move';
+      this.mark(z);
+    });
+    this.list.addEventListener('dragleave', (ev) => { if (!this.list.contains(ev.relatedTarget)) this.mark(null); });
+    this.list.addEventListener('drop', (ev) => {
+      if (![...(ev.dataTransfer?.types || [])].includes(DRAG)) return;
+      const z = this.dropZone(ev);
+      this.mark(null); this.list.classList.remove('dragging');
+      if (!z) return;
+      ev.preventDefault();
+      let keys = [];
+      try { keys = JSON.parse(ev.dataTransfer.getData(DRAG)); } catch { /* not ours */ }
+      const meshes = this.rows.filter((r) => keys.includes(r.key)).flatMap((r) => r.meshes);
+      if (meshes.length) setBehaviour(this.app, meshes, z.dataset.behave || '');
+    });
   }
+
+  /** The folder (or the loose part: no behaviour) a drag is over. */
+  dropZone(ev) {
+    const el = ev.target.closest?.('[data-behave], .mat-row, .mat-loose');
+    if (!el) return this.list.querySelector('.mat-loose');
+    if (el.matches('[data-behave], .mat-loose')) return el;
+    const b = el.dataset.group;
+    return b ? this.list.querySelector(`.mat-folder[data-behave="${b}"]`) : this.list.querySelector('.mat-loose');
+  }
+
+  /** Light up the drop target. */
+  mark(z) { for (const x of this.list.querySelectorAll('.drop-on')) x.classList.toggle('drop-on', x === z); z?.classList.add('drop-on'); }
 
   get shown() { return !this.el.closest('section')?.hidden; }
 
@@ -103,7 +158,7 @@ export class MaterialsPanel {
       const own = r.key.indexOf('|n:');
       if (own >= 0) name = r.key.slice(own + 3); // a material of its own (unlinked), with its own name
       if (kind !== 'look' && m?.transparent && (m.opacity ?? 1) < 1) sub = [sub, `${Math.round(m.opacity * 100)} %`].filter(Boolean).join(' · ');
-      return { key: r.key, name, meshes: [...r.meshes], swatch, sub, type };
+      return { key: r.key, name, meshes: [...r.meshes], swatch, sub, type, behave: behaviourOf(r.meshes) };
     });
     return this.sortRows(rows);
   }
@@ -167,16 +222,26 @@ export class MaterialsPanel {
     });
     if (this.list.querySelector('.mat-rename')) return; // don't pull the field away while typing
     if (!this.rows.length) { this.list.innerHTML = `<div class="empty">${this.app.models.entries.length ? 'No materials (points or lines only).' : 'Nothing open yet.'}</div>`; return; }
-    const sel = this.selectedKeys();
-    this.list.innerHTML = this.rows.map((r, i) => {
+    const sel = this.selectedKeys(), drag = !document.body.classList.contains('tablet');
+    const row = (r, i, group) => {
       const on = sel.has(r.key), n = r.meshes.length;
       const bg = r.swatch.startsWith('url(') ? `background-image:${r.swatch}` : `background:${r.swatch}`;
-      return `<div class="mat-row${on ? ' selected' : ''}" role="option" aria-selected="${on}" data-i="${i}" title="${esc(r.name)} — ${n} object${n === 1 ? '' : 's'}. Click: select them · Shift / ⌘: add or remove">
+      const sub = r.behave === 'mixed' ? [r.sub, 'mixed behaviour'].filter(Boolean).join(' · ') : r.sub;
+      return `<div class="mat-row${on ? ' selected' : ''}${group ? ' in-folder' : ''}" role="option" aria-selected="${on}" data-i="${i}"${group ? ` data-group="${group}"` : ''} draggable="${drag}" title="${esc(r.name)} — ${n} object${n === 1 ? '' : 's'}. Click: select them · Shift / ⌘: add or remove${drag ? ' · drag into a folder: its behaviour' : ''}">
         <span class="mat-swatch" style="${bg}"></span>
         <span class="mat-name" title="Double-click to rename">${esc(r.name)}</span>
-        <span class="mat-sub">${esc(r.sub)}</span>
+        <span class="mat-sub">${esc(sub)}</span>
         <span class="mat-count">${n}</span></div>`;
+    };
+    const idx = new Map(this.rows.map((r, i) => [r, i]));
+    const folders = BEHAVIOURS.map(([id, name, tip]) => {
+      const inside = this.rows.filter((r) => r.behave === id), open = !this.closed.has(id);
+      return `<div class="mat-folder${open ? ' open' : ''}" data-behave="${id}" role="button" aria-expanded="${open}" title="${esc(tip)}\nDrag materials here to give them this behaviour · click: ${open ? 'close' : 'open'}">
+        <span class="mat-folder-chev">${icon('chevron')}</span>${icon(open ? 'folderOpen' : 'folder')}<span class="mat-name">${name}</span><span class="mat-sub"></span><span class="mat-count">${inside.length || ''}</span></div>
+        ${open ? inside.map((r) => row(r, idx.get(r), id)).join('') : ''}`;
     }).join('');
+    const loose = this.rows.filter((r) => !BEHAVIOURS.some(([id]) => id === r.behave));
+    this.list.innerHTML = `${folders}<div class="mat-loose" title="Drag a material here: no behaviour"><span>No behaviour</span></div>${loose.map((r) => row(r, idx.get(r), '')).join('')}`;
   }
 
   /** The selection changed: mark the rows of the selected materials (the list itself stays). */

@@ -6,6 +6,7 @@ import { WalkPhysics } from './walkphys.js';
 import { Decals } from './decal.js';
 import { openRepair as openRepairPanel } from './repair.js';
 import { LibraryHub } from './libhub.js';
+import { behaviourRowHtml, bindBehaviourRow } from './behave.js';
 import { makeShaper } from './faceshaper.js';
 import { duplicateNode } from './duplicate.js';
 import { LIB, libSource, libSwatch } from './matlib.js';
@@ -2329,7 +2330,7 @@ class App {
     else if (cat === 'more') sub = `<div class="row"><label>Style</label><button type="button" class="btn small look-more-btn" title="Change the style">${esc(info.label)} …</button></div>`;
     const col = same && info.color ? (looks[0].color || info.color) : null;
     // one box: the kind, its options, Adjust and the texture's placing (parts split by lines, not boxes of their own)
-    return `${this.materialRow(sel)}<div class="mat-box">${top}${sub ? `<div class="subgroup look-sub">${sub}
+    return `${this.materialRow(sel)}${behaviourRowHtml(this.behaveMeshes(sel))}<div class="mat-box">${top}${sub ? `<div class="subgroup look-sub">${sub}
       ${col ? `<div class="row"><label>Colour</label></div><div id="sel-look-color" data-value="${col}" data-default="${info.color}"></div>` : ''}</div>` : ''}${same && (cat === 'texture' || cat === 'solid' || cat === 'shader') ? this.adjustRows(sel, cat, cur) : this.flipRowHtml(sel)}</div>`;
   }
 
@@ -2424,7 +2425,15 @@ class App {
       <button type="button" class="icon-btn mat-act${this.matPick ? ' active' : ''}" data-m="pick" aria-pressed="${!!this.matPick}" title="Pick material (I): click this, then click any object in the view — the selection gets its material (Esc cancels)" aria-label="Pick material">${icon('eyedropper')}</button>`;
   }
 
+  /** The meshes of the selection's materials (every object using them): what Behaviour sets. */
+  behaveMeshes(sel) {
+    const keys = this.materialsPanel.selectedKeys(sel), out = new Set();
+    for (const r of this.materialsPanel.rowsNow()) if (keys.has(r.key)) for (const m of r.meshes) out.add(m);
+    return [...out];
+  }
+
   bindMaterialRow(el, sel) {
+    bindBehaviourRow(this, el, () => this.behaveMeshes(sel));
     el.querySelector('.mat-act[data-m="reset"]')?.addEventListener('click', () => this.resetMaterial(sel));
     el.querySelector('.mat-act[data-m="unlink"]')?.addEventListener('click', () => this.unlinkMaterial(sel));
     el.querySelector('.mat-act[data-m="pick"]')?.addEventListener('click', () => this.setMatPick(!this.matPick));
@@ -3876,7 +3885,7 @@ class App {
       seen.add(x);
       const u = x.userData;
       out.push({ x, look: 'look' in u ? (u.look ? { ...u.look } : u.look) : undefined, has: 'look' in u, orig: x.isMesh ? (u.origMaterial ?? x.material) : undefined,
-        adj: u.matAdj ? { ...u.matAdj } : null, name: u.matName });
+        adj: u.matAdj ? { ...u.matAdj } : null, name: u.matName, behave: u.behave });
     });
     return out;
   }
@@ -3899,6 +3908,7 @@ class App {
         if (s.has) u.look = s.look ? { ...s.look } : s.look; else delete u.look;
         if (s.adj) u.matAdj = { ...s.adj }; else delete u.matAdj;
         if (s.name) u.matName = s.name; else delete u.matName;
+        if (s.behave) u.behave = s.behave; else delete u.behave; // (behave.js)
         if (s.x.isMesh) u.origMaterial = s.orig;
         const e = this.models.entryOf(s.x);
         if (e) entries.add(e);

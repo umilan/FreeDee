@@ -337,9 +337,9 @@ function fromPath(entry, path) {
 export function serializeLooks(entry) {
   const out = [];
   entry.wrapper.traverse((o) => {
-    if (o.userData.lookPart || !(o.userData.look || o.userData.matAdj || o.userData.matName)) return;
+    if (o.userData.lookPart || !(o.userData.look || o.userData.matAdj || o.userData.matName || o.userData.behave)) return;
     out.push({ path: pathOf(entry, o), ...(o.userData.look || {}), ...(o.userData.matAdj ? { adj: { ...o.userData.matAdj } } : {}),
-      ...(o.userData.matName ? { name: o.userData.matName } : {}) });
+      ...(o.userData.matName ? { name: o.userData.matName } : {}), ...(o.userData.behave ? { behave: o.userData.behave } : {}) });
   });
   return out;
 }
@@ -348,6 +348,7 @@ export function restoreLooks(entry, list = []) {
     const o = fromPath(entry, l.path);
     if (!o) continue;
     if (BY_ID.has(l.mode) && !BY_ID.get(l.mode).soon) o.userData.look = l.mode === 'copy' ? (l.lib ? { mode: 'copy', lib: l.lib } : { mode: 'copy', src: l.src, file: l.file }) : { mode: l.mode, color: l.color };
+    if (['bendable', 'breakable', 'solid'].includes(l.behave)) o.userData.behave = l.behave; // material behaviour (behave.js)
     if (typeof l.name === 'string' && l.name) o.userData.matName = l.name; // its own material, unlinked from the file's
     if (l.adj && typeof l.adj === 'object') {
       o.userData.matAdj = Object.fromEntries([...ADJ_KEYS, 'proj'].filter((k) => l.adj[k] != null).map((k) => [k, l.adj[k]])); // proj: Texture projection

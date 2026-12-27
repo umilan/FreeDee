@@ -2298,3 +2298,22 @@ body.decal-pick #viewport canvas { cursor: copy !important; }
 .lib-grid.icons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .lib-grid.icons .lib-thumb { aspect-ratio: 1; }
 .lib-grid.icons .lib-name { text-transform: capitalize; }
+
+/* Materials tab: behaviour folders (behave.js) and dragging rows into them */
+.mat-folder { display: grid; grid-template-columns: 12px 16px 1fr auto 28px; align-items: center; gap: 6px; height: 32px; padding: 0 8px; border-radius: 6px; cursor: pointer; color: var(--text); }
+.mat-folder:hover { background: var(--surface-hover); }
+.mat-folder svg { width: 16px; height: 16px; color: var(--text-muted); }
+.mat-folder .mat-folder-chev svg { width: 12px; height: 12px; transition: transform .15s; }
+.mat-folder.open .mat-folder-chev svg { transform: rotate(90deg); }
+.mat-folder .mat-name { font-weight: 600; }
+.mat-folder .mat-sub { color: var(--text-muted); font-size: 11px; font-style: italic; white-space: nowrap; }
+.mat-folder .mat-count { text-align: right; color: var(--text-muted); }
+.mat-row.in-folder { padding-left: 30px; }
+.mat-loose { padding: 6px 8px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); border-top: var(--border); margin-top: 4px; border-radius: 6px; }
+.mat-list.dragging .mat-loose { border: 1px dashed var(--border-color); }
+.mat-folder.drop-on, .mat-loose.drop-on { background: color-mix(in srgb, var(--accent) 22%, transparent); outline: 1px solid var(--accent); }
+.behave-row { margin: 8px 0; }
+.behave-label { font-size: 11px; margin-bottom: 4px; }
+.behave-seg { display: flex; }
+.behave-seg button { flex: 1; }
+.mat-list.dragging .mat-folder:not(.drop-on) .mat-sub::after { content: 'drop here'; }
