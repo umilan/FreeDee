@@ -31,6 +31,7 @@ const SWING = 2.5;           // 1/s: how fast a carried thing's swinging dies do
 const KNOCK_MAX = 3;         // m (× person size): the Gun knocks loose only things smaller than this
 const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
+const GROUND_HALF = 50;        // m: half the ground plate's thickness (very hard: nothing passes through)
 const PIECE_LIFE = 0.5;        // s: shattered pieces are removed this long after they break off
 const PIECE_FADE = 0.2;        // s: shrinking away before that
 const HIT_BEND_AT = 2;        // m/s: a loose thing that stops faster than this dents the Bendable things it hit
@@ -475,7 +476,7 @@ export class WalkPhysics {
 
   /** Copy the floor around the loose things from the walking collision into Rapier (again when it changed or they moved away). */
   updateStatic() {
-    const app = this.app, c = settings.collisions ? app.collider : null, gy = app.walkGroundY?.() ?? null;
+    const app = this.app, c = settings.collisions ? app.collider : null, gy = app.physGroundY?.() ?? app.walkGroundY?.() ?? null;
     const now = new THREE.Box3();
     for (const b of [...this.bodies, ...this.pieces]) { const t = b.rb.translation(); now.expandByPoint(_p.set(t.x, t.y, t.z)); }
     const reach = Math.max(4 * (app.personScale || 1), ...this.bodies.map((b) => b.size * 2));
@@ -502,7 +503,8 @@ export class WalkPhysics {
         if (desc) this.fixed.push(this.world.createCollider(desc.setFriction(0.8)));
       }
     }
-    if (gy != null) this.fixed.push(this.world.createCollider(R.ColliderDesc.cuboid(1e4, 1, 1e4).setTranslation(0, gy - 1, 0).setFriction(0.8)));
+    // the ground plate: 100 m thick, so nothing goes through however fast (and step() lifts back what still did)
+    if (gy != null) this.fixed.push(this.world.createCollider(R.ColliderDesc.cuboid(1e4, GROUND_HALF, 1e4).setTranslation(0, gy - GROUND_HALF, 0).setFriction(0.8).setRestitution(0.1)));
   }
 
   /** The layer the player stands on (from the walking collision), or null. */
@@ -555,10 +557,15 @@ export class WalkPhysics {
     const n = Math.max(1, Math.ceil(dt * 60 - 0.01));
     w.timestep = dt / n;
     for (let i = 0; i < n; i++) { this.carry(dt / n); w.step(); }
-    const gy = this.app.groundY;
+    const gy = this.app.physGroundY?.() ?? this.app.groundY;
     for (const b of this.bodies) {
       const t = b.rb.translation();
-      if (gy != null && t.y < gy - 200) this.backToStart(b); // fell out of the world
+      if (gy != null && t.y < gy) { // under the ground plate (it went through after all): back on top, not falling
+        const v = b.rb.linvel();
+        b.rb.setTranslation({ x: t.x, y: gy + b.size / 2, z: t.z }, true);
+        b.rb.setLinvel({ x: v.x * 0.5, y: Math.max(0, -v.y * 0.1), z: v.z * 0.5 }, true);
+        b.dirty = true;
+      }
       if (!b.rb.isSleeping() || b.dirty) {
         this.sync(b); b.dirty = false;
         if (b.detached) for (const c of this.bodies) if (b.detached.has(c.obj)) c.dirty = true; // (parts that came off: placed again, not carried along)
@@ -568,7 +575,8 @@ export class WalkPhysics {
     const now = performance.now();
     for (const pc of [...this.pieces]) {
       const t = pc.rb.translation(), r = pc.rb.rotation(), age = (now - pc.born) / 1000;
-      if ((gy != null && t.y < gy - 200) || age >= PIECE_LIFE) { this.dropPiece(pc); continue; } // (gone after PIECE_LIFE s: less to simulate and draw)
+      if (gy != null && t.y < gy - 0.02) { const v = pc.rb.linvel(); pc.rb.setTranslation({ x: t.x, y: gy + 0.02, z: t.z }, true); pc.rb.setLinvel({ x: v.x, y: Math.abs(v.y) * 0.1, z: v.z }, true); } // (the ground plate holds pieces too)
+      if (age >= PIECE_LIFE) { this.dropPiece(pc); continue; } // (gone after PIECE_LIFE s: less to simulate and draw)
       const fade = age > PIECE_LIFE - PIECE_FADE ? (PIECE_LIFE - age) / PIECE_FADE : 1; // shrinks away in its last PIECE_FADE s
       if (pc.rb.isSleeping() && fade === 1) continue;
       pc.mesh.matrix.compose(_p.set(t.x, t.y, t.z), _q.set(r.x, r.y, r.z, r.w), fade === 1 ? _one : _sc.setScalar(Math.max(0.01, fade)));

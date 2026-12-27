@@ -3393,6 +3393,12 @@ class App {
     this.groundY = y;
   }
 
+  /**
+   * The ground plate loose things, shattered pieces and Gun balls stop on (walk mode's physics): the walking ground,
+   * else the model's bottom, else the grid — always there (even with Virtual ground off), and nothing gets through.
+   */
+  physGroundY() { return this.walkGroundY() ?? this.groundY ?? this.viewer.gridY ?? 0; }
+
   /** Height of the virtual ground to walk on: the model's bottom, or while isolated the grid under the layer. */
   walkGroundY() {
     if (!settings.groundPlane) return null;

@@ -152,7 +152,7 @@ export class WalkGun {
       if (m) best = { distance: m.distance, point: m.point, faceIndex: m.faceIndex, normal: m.face.normal.clone().transformDirection(m.object.matrixWorld), object: m.object };
     }
     // the ground plane
-    const gy = app.walkGroundY?.();
+    const gy = app.physGroundY?.() ?? app.walkGroundY?.();
     if (gy != null && d.y < -1e-6) {
       const t = (gy - o.y) / d.y;
       if (t >= 0 && t <= far && (!best || t < best.distance)) best = { distance: t, point: o.clone().addScaledVector(d, t), normal: new THREE.Vector3(0, 1, 0), object: null, faceIndex: -1 };
