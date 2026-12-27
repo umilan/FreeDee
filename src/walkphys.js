@@ -31,6 +31,7 @@ const SWING = 2.5;           // 1/s: how fast a carried thing's swinging dies do
 const KNOCK_MAX = 3;         // m (× person size): the Gun knocks loose only things smaller than this
 const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
+const DETACH_AT = 3;         // m/s: Detachable parts come off a thing that stops faster than this
 const BREAK_AT = 3;          // m/s: a Breakable thing that stops faster than this shatters where it hit (all of it from 3 × this: a fall of ~4 m)
 const _ray = new THREE.Ray(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1);
 
@@ -99,14 +100,39 @@ export class WalkPhysics {
   impulse(rb, J, p) { rb.applyImpulseAtPoint({ x: J.x, y: J.y, z: J.z }, { x: p.x, y: p.y, z: p.z }, true); }
 
   /**
+   * A Detachable part m comes off loose thing b: a body of its own (moving as b moved at that point), and b's shape
+   * without it. Returns m's body.
+   */
+  detach(m, b) {
+    if (m === b.obj) return b;
+    const own = this.bodies.find((x) => x.obj === m);
+    if (own) return own;
+    (b.detached ||= new Set()).add(m);
+    const rb = b.rb, t = rb.translation(), r = rb.rotation();
+    for (let i = rb.numColliders() - 1; i >= 0; i--) this.world.removeCollider(rb.collider(i), false);
+    const toLocal = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion(r.x, r.y, r.z, r.w), _one).invert();
+    b.obj.updateWorldMatrix(true, true);
+    b.mass = this.addShapes(b.obj, rb, toLocal, new THREE.Box3().setFromObject(b.obj), b.detached);
+    b.bendable = null; // (what it has changed)
+    const nb = this.loosen(m);
+    if (!nb) return b;
+    const c = nb.rb.translation(), v = rb.linvel(), w = rb.angvel();
+    const d = new THREE.Vector3(c.x - t.x, c.y - t.y, c.z - t.z), sv = new THREE.Vector3(w.x, w.y, w.z).cross(d); // (its speed there: v + ω × r)
+    nb.rb.setLinvel({ x: v.x + sv.x, y: v.y + sv.y, z: v.z + sv.z }, true);
+    nb.rb.setAngvel(w, true);
+    nb.vel = b.vel;
+    return nb;
+  }
+
+  /**
    * The Gun hit obj (an ordinary thing, not loose yet) at point p with impulse J: it comes loose and flies — unless
    * it is too big, Solid, has loose things inside, or you stand on it.
    */
-  async knock(obj, p, J) {
+  async knock(obj, p, J, force = false) {
     const app = this.app;
     if (!obj || hasSolid(obj) || this.bodies.some((x) => isInside(x.obj, obj) || isInside(obj, x.obj))) return false;
     const size = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
-    if (Math.max(size.x, size.y, size.z) > KNOCK_MAX * (app.personScale || 1)) return false;
+    if (!force && Math.max(size.x, size.y, size.z) > KNOCK_MAX * (app.personScale || 1)) return false; // (a Detachable part: whatever its size)
     const under = this.underPlayer();
     if (under && (under === obj || isInside(under, obj))) return false;
     if (!(await this.ready())) return false;
@@ -169,6 +195,7 @@ export class WalkPhysics {
     if (settings.grabReach !== false && hit.distance > reach) { app.toast(`Too far to reach — come closer (${reach.toFixed(reach < 10 ? 1 : 0)} m), or turn off Grab only within reach in walk Settings`, '', 2000); return; }
     const pending = (this.held = { b: null, id, pos, dist: hit.distance, point: hit.point.clone(), up: false });
     let b = this.bodies.find((x) => x.obj === obj || isInside(obj, x.obj));
+    if (b && b.obj !== obj && obj.isMesh && behaviourOfMesh(obj) === 'detachable') b = this.detach(obj, b); // a Detachable part of a loose thing: pulled off it
     if (!b && hasSolid(obj)) { this.held = null; app.toast(`${obj.name || 'It'} is Solid — it stays where it is (Material → Behaviour)`, '', 1800); return; }
     if (!b) {
       if (this.bodies.some((x) => isInside(x.obj, obj))) { this.held = null; app.toast('Something inside it is loose already — grab that', '', 1400); return; }
@@ -218,7 +245,7 @@ export class WalkPhysics {
     this.markSkip();
     const c0 = box0.getCenter(new THREE.Vector3()), size = box0.getSize(new THREE.Vector3());
     const rb = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(c0.x, c0.y, c0.z).setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(0.2));
-    const mass = this.addShapes(obj, rb, c0, box0);
+    const mass = this.addShapes(obj, rb, new THREE.Matrix4().makeTranslation(-c0.x, -c0.y, -c0.z), box0);
     const b = {
       obj, meshes, rb, mass, size: Math.max(size.x, size.y, size.z),
       start: [obj.position.clone(), obj.quaternion.clone(), obj.scale.clone()],
@@ -264,20 +291,20 @@ export class WalkPhysics {
     rb.setLinvel({ x: v.x + (want.x / dt - v.x) * k, y: v.y + (want.y / dt - v.y) * k, z: v.z + (want.z / dt - v.z) * k }, true);
   }
 
-  /** Rapier's shapes for obj (convex hulls of its meshes, around c0); returns its mass in kg. */
-  addShapes(obj, rb, c0, box0) {
+  /** Rapier's shapes for obj (convex hulls of its meshes, in the body's frame: toLocal from world; not the meshes in skip); returns its mass in kg. */
+  addShapes(obj, rb, toLocal, box0, skip = null) {
     this.reweigh(); // (the ones loose already: at the density in use)
     const density = settings.walkDensity || 500;
     const parts = []; // [points (Float32Array, around c0), volume, box]
     const a = new THREE.Vector3();
     const meshes = [];
-    obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && m.geometry?.attributes?.position) meshes.push(m); });
+    obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && m.geometry?.attributes?.position && !(skip && [...skip].some((x) => isInside(m, x)))) meshes.push(m); });
     const pointsOf = (list, max) => {
       let n = 0; for (const m of list) n += m.geometry.attributes.position.count;
       const stride = Math.max(1, Math.ceil(n / max)), out = [];
       for (const m of list) {
         const P = m.geometry.attributes.position;
-        for (let i = 0; i < P.count; i += stride) { a.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld).sub(c0); out.push(a.x, a.y, a.z); }
+        for (let i = 0; i < P.count; i += stride) { a.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld).applyMatrix4(toLocal); out.push(a.x, a.y, a.z); }
       }
       return new Float32Array(out);
     };
@@ -292,7 +319,7 @@ export class WalkPhysics {
     for (const [pts, vol, box] of parts) {
       let desc = pts.length >= 12 ? R.ColliderDesc.convexHull(pts) : null;
       if (!desc) { // flat or tiny: a thin box
-        const s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()).sub(c0);
+        const s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()).applyMatrix4(toLocal);
         desc = R.ColliderDesc.cuboid(Math.max(s.x / 2, 0.01), Math.max(s.y / 2, 0.01), Math.max(s.z / 2, 0.01)).setTranslation(c.x, c.y, c.z);
       }
       desc.setMass(Math.max(0.01, mass * (vol / total))).setFriction(0.7).setRestitution(0.05);
@@ -410,7 +437,10 @@ export class WalkPhysics {
     for (const b of this.bodies) {
       const t = b.rb.translation();
       if (gy != null && t.y < gy - 200) this.backToStart(b); // fell out of the world
-      if (!b.rb.isSleeping() || b.dirty) { this.sync(b); b.dirty = false; }
+      if (!b.rb.isSleeping() || b.dirty) {
+        this.sync(b); b.dirty = false;
+        if (b.detached) for (const c of this.bodies) if (b.detached.has(c.obj)) c.dirty = true; // (parts that came off: placed again, not carried along)
+      }
       this.landing(b);
     }
     for (const pc of [...this.pieces]) {
@@ -458,9 +488,19 @@ export class WalkPhysics {
     const dv = Math.hypot(v.x - was.x, v.y - was.y, v.z - was.z), sp = Math.hypot(was.x, was.y, was.z);
     if (!b.bendable) {
       b.bendable = []; b.breakable = [];
-      b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart) { const k = behaviourOfMesh(m); if (k === 'bendable') b.bendable.push(m); if (k === 'breakable') b.breakable.push(m); } });
+      b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && !(b.detached && [...b.detached].some((x) => isInside(m, x)))) { const k = behaviourOfMesh(m); if (k === 'bendable') b.bendable.push(m); if (k === 'breakable') b.breakable.push(m); } });
     }
     if (b.breakable.length && dv >= BREAK_AT && sp >= BREAK_AT) this.breakOnLanding(b, was, dv);
+    if (dv >= DETACH_AT && sp >= DETACH_AT) { // Detachable parts come off when it lands hard
+      const parts = [];
+      b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && !b.detached?.has(m) && behaviourOfMesh(m) === 'detachable') parts.push(m); });
+      for (const m of parts) {
+        const nb = this.detach(m, b);
+        const jit = () => (Math.random() - 0.5) * 2;
+        nb.rb.applyImpulse({ x: jit() * nb.mass, y: Math.abs(jit()) * nb.mass, z: jit() * nb.mass }, true); // (they jump off a little)
+      }
+      if (parts.length) { b.bendable = null; return; } // (what is left of it: looked at again next time)
+    }
     if (dv < BEND_AT || sp < BEND_AT || !b.bendable.length) return;
     const dir = new THREE.Vector3(was.x, was.y, was.z).normalize(), t = b.rb.translation();
     const rc = new THREE.Raycaster(new THREE.Vector3(t.x, t.y, t.z).addScaledVector(dir, b.size * 1.5), dir.clone().negate(), 0, b.size * 3);

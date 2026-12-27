@@ -8,6 +8,7 @@ import { openRepair as openRepairPanel } from './repair.js';
 import { LibraryHub } from './libhub.js';
 import { behaviourRowHtml, bindBehaviourRow, behaviourOfMesh } from './behave.js';
 import { WalkGun } from './gun.js';
+import { installKeyGuard } from './keyguard.js';
 import { makeShaper } from './faceshaper.js';
 import { duplicateNode } from './duplicate.js';
 import { LIB, libSource, libSwatch } from './matlib.js';
@@ -269,6 +270,7 @@ class App {
     this.meshSave = new MeshSave(this); // mesh edits kept with the session
     setSvgChooser((name) => { this.input.exitLock?.(); return askSvg(name); }, () => !!this.session?.restoring); // opening an .svg: Shapes or Decal (a reload: as it came in)
     this.walkPhys = new WalkPhysics(this); // walk mode's Grab: carry things, loose things fall and get pushed (back in place after the walk)
+    installKeyGuard(this); // ⌘W / ⌘Q and friends kept from closing the tab (Settings → App → Loading)
     this.gun = new WalkGun(this); // walk mode's Gun (5): balls that shatter, dent or knock things by their material's behaviour
     this.texSave = new TexSave(this); // textures chosen with Replace texture (GIFs too) kept with the session
     this.paintSave = new PaintSave(this); // paint (brush strokes, baked decals) kept with the session
@@ -1753,6 +1755,7 @@ class App {
     rows.push(check('gyro', 'Gyroscope look'));
     rows.push('<div class="divider"></div><div class="section-title">Loading</div>');
     rows.push(check('restoreLast', 'Autosave: reopen the last files, edits & view on start'));
+    rows.push(check('blockClose', '<span title="⌘W / Ctrl+W, ⌘Q, Ctrl+F4, Alt+F4 do nothing here, and closing or leaving the page asks first while a model is open (in full screen Chrome and Edge also give up W, Q and F4). Browsers keep some of these keys for themselves, so the question is the last guard.">Guard against closing the tab (⌘W, ⌘Q …)</span>'));
     rows.push(select('svgImport', 'SVG files', [['ask', 'Ask'], ['shapes', 'Shapes (to extrude)'], ['decal', 'Decal (image plate)']]));
     rows.push(select('maxPoints', 'Max points per cloud', [[1e6, '1 M'], [3e6, '3 M'], [5e6, '5 M'], [1e7, '10 M'], [2e7, '20 M'], [5e7, '50 M']]));
     rows.push('<div class="divider"></div><div class="section-title">Advanced</div>');

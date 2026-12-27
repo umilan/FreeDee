@@ -35,6 +35,7 @@ export const DEFAULTS = {
   libIconStyle: 'all', // Library → Icons: the sets searched (all, line, filled, emoji)
   libMaxTris: 0,       // Library: only Sketchfab models with at most this many triangles (0: any)
   libFewest: false,    // Library: results sorted fewest triangles first
+  blockClose: true,    // ⌘W / ⌘Q / Ctrl+F4 / Alt+F4 blocked, and leaving the page asks first (keyguard.js; Settings → App → Loading)
   gunKnocks: true,     // walk Gun (5): its balls knock ordinary things loose (Settings → Walk → Physics)
   grabReach: true,     // walk mode's Grab takes only things within reach (5 m × person size); off: anything you point at
   walkDensity: 500,    // kg/m³ — what everything weighs for walk mode's Grab (one material for all, about wood)

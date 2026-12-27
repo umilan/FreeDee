@@ -4,6 +4,7 @@
 // - Breakable: the faces around the hit come off as loose pieces (impacts.js shatter, falling in walkphys.js);
 // - Bendable: dented there;
 // - Solid: nothing (the ball just bounces off);
+// - Detachable: knocked off whatever it is part of (loose or not), whatever its size;
 // - none: knocked loose and pushed (things smaller than a few metres you don't stand on), like Grab's loose things.
 // Loose things and pieces get pushed by the ball. Balls fade away after a while; leaving walk mode clears them and
 // puts everything back (walkphys.js reset). Nothing of it is saved or in the undo history.
@@ -179,6 +180,11 @@ export class WalkGun {
       const k = Math.min(1, v.length() / SPEED);
       phys.impacts.dent(m, hit.point, v.clone().normalize(), DENT_DEPTH * s * k, DENT_R * s);
       if (loose) phys.impulse(loose.b.rb, J, hit.point);
+      return;
+    }
+    if (beh === 'detachable') { // it comes off whatever it is part of (always, whatever its size)
+      if (loose) { const nb = loose.b.obj === m ? loose.b : phys.detach(m, loose.b); phys.impulse(nb.rb, J, hit.point); return; }
+      phys.knock(m, hit.point, J, true);
       return;
     }
     if (loose) { phys.impulse(loose.b.rb, J, hit.point); return; }

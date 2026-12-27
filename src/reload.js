@@ -3,6 +3,7 @@
 // past the cache first (which refreshes the cache), then the page reloads. watchUpdates() looks for a newer version
 // now and then (a dot on the menu shows it).
 import { VERSION } from './version.js';
+import { allowLeave } from './keyguard.js';
 
 /** The version on the server (version.js fetched past the cache), or null when offline. */
 async function serverVersion() {
@@ -19,6 +20,7 @@ export async function reloadApp(app) {
   const own = (u) => { try { return new URL(u).origin === location.origin; } catch { return false; } };
   const urls = new Set([location.href.split('#')[0], ...performance.getEntriesByType('resource').map((e) => e.name).filter(own)]);
   await Promise.allSettled([...urls].filter((u) => !/\.(glb|gltf|obj|fbx|stl|ply|3dm|usdz|jpg|jpeg|png|webp|hdr|exr)(\?|$)/i.test(u)).map((u) => fetch(u, { cache: 'reload' })));
+  allowLeave(); // (no "Leave site?" for our own reload)
   location.reload();
 }
 
