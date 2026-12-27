@@ -804,13 +804,21 @@ export class WalkPhysics {
     if (!left) { b.gone = true; b.rb.setEnabled(false); }
   }
 
-  /** Show the body where Rapier has it: its world matrix, then in its parent's space. */
+  /**
+   * Show the body where Rapier has it: its world matrix, then in its parent's space. That matrix is used as it is
+   * (matrixAutoUpdate off while loose): under a parent scaled differently along its axes, a turned child needs a
+   * shear, which position / rotation / scale can't hold — rebuilt from them, it stretched more the more it turned
+   * (the long spikes and blades flying around). Position, rotation and scale are still kept near it, for readers.
+   */
   sync(b) {
     const t = b.rb.translation(), r = b.rb.rotation();
     _t.compose(_p.set(t.x, t.y, t.z), _q.set(r.x, r.y, r.z, r.w), _one).multiply(b.offset);
     const par = b.obj.parent;
     if (par) { par.updateWorldMatrix(true, false); _m.copy(par.matrixWorld).invert().multiply(_t); } else _m.copy(_t);
     _m.decompose(b.obj.position, b.obj.quaternion, b.obj.scale);
+    b.obj.matrixAutoUpdate = false;
+    b.obj.matrix.copy(_m);
+    b.obj.matrixWorldNeedsUpdate = true;
     b.obj.updateMatrixWorld(true);
   }
 
@@ -825,8 +833,13 @@ export class WalkPhysics {
   /** Run fn with every loose thing in its place (for saving the session), then back where they are. */
   atRest(fn) {
     if (!this.bodies.length) return fn();
-    const now = this.bodies.map((b) => [b.obj.position.clone(), b.obj.quaternion.clone(), b.obj.scale.clone()]);
-    const put = (b, [p, q, s]) => { b.obj.position.copy(p); b.obj.quaternion.copy(q); b.obj.scale.copy(s); b.obj.updateMatrixWorld(true); };
+    const now = this.bodies.map((b) => [b.obj.position.clone(), b.obj.quaternion.clone(), b.obj.scale.clone(), b.obj.matrix.clone(), b.obj.matrixAutoUpdate]);
+    const put = (b, [p, q, s, mat, auto = true]) => {
+      b.obj.position.copy(p); b.obj.quaternion.copy(q); b.obj.scale.copy(s);
+      b.obj.matrixAutoUpdate = auto;
+      if (auto) b.obj.updateMatrix(); else b.obj.matrix.copy(mat); // (loose: its exact matrix — sync)
+      b.obj.matrixWorldNeedsUpdate = true; b.obj.updateMatrixWorld(true);
+    };
     this.bodies.forEach((b) => put(b, b.start));
     try { return fn(); } finally { this.bodies.forEach((b, i) => put(b, now[i])); }
   }
@@ -844,7 +857,8 @@ export class WalkPhysics {
     const n = this.bodies.length;
     for (const b of this.bodies) {
       const [p, q, s] = b.start;
-      b.obj.position.copy(p); b.obj.quaternion.copy(q); b.obj.scale.copy(s); b.obj.updateMatrixWorld(true);
+      b.obj.position.copy(p); b.obj.quaternion.copy(q); b.obj.scale.copy(s);
+      b.obj.matrixAutoUpdate = true; b.obj.updateMatrix(); b.obj.updateMatrixWorld(true); // (sync had set its matrix itself)
     }
     this.skip.clear(); this.held = null; this.density = 0;
     clearTimeout(this.floorTimer); this.floorTimer = this.floorSince = null; this.floorMeshes?.clear();
