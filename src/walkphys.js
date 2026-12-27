@@ -33,6 +33,8 @@ const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the old
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
 const PIECE_LIFE = 0.5;        // s: shattered pieces are removed this long after they break off
 const PIECE_FADE = 0.2;        // s: shrinking away before that
+const HIT_BEND_AT = 2;        // m/s: a loose thing that stops faster than this dents the Bendable things it hit
+const HIT_DENT_MIN = 0.07, HIT_DENT_MAX = 0.4, HIT_R_MIN = 0.22, HIT_R_MAX = 1.2; // m (× person size): a thing's dent — always more than a Gun ball's (0.05 deep, 0.16 wide)
 const HIT_DETACH_AT = 1.5;    // m/s: a loose thing that stops faster than this knocks off the Detachable parts it hit
 const DETACH_AT = 3;         // m/s: Detachable parts come off a thing that stops faster than this
 const BREAK_AT = 3;          // m/s: a Breakable thing that stops faster than this shatters where it hit (all of it from 3 × this: a fall of ~4 m)
@@ -159,6 +161,53 @@ export class WalkPhysics {
       this.detFree.src = this.detList; this.detKey = key;
     }
     return this.detFree;
+  }
+
+  /**
+   * How deep and wide a thing of mass kg and size m dents what it hits, stopping at dv m/s: deeper the harder and
+   * heavier (a 2 kg thing at 4 m/s: ~0.1 m), as wide as half of it — always more than a Gun ball.
+   */
+  hitDent(mass, size, dv) {
+    const s = this.app.personScale || 1;
+    const depth = THREE.MathUtils.clamp(0.1 * s * (dv / 4) * Math.cbrt(Math.max(0.05, mass) / 2), HIT_DENT_MIN * s, HIT_DENT_MAX * s);
+    const r = THREE.MathUtils.clamp(size * 0.5, HIT_R_MIN * s, HIT_R_MAX * s);
+    return { depth: Math.min(depth, r * 0.8), r };
+  }
+
+  /** Every Bendable mesh of the open models (loose or not) — kept until something changes. */
+  bendables() {
+    if (!this.bendList) {
+      this.bendList = [];
+      for (const e of this.app.models.entries) e.inner?.traverse((m) => { if (m.isMesh && !m.userData.lookPart && m.visible !== false && behaviourOfMesh(m) === 'bendable') this.bendList.push(m); });
+    }
+    return this.bendList;
+  }
+
+  /**
+   * Loose thing b stopped hard: the Bendable things it ran into (not its own parts) are dented where it hit them,
+   * pushed in the way it was going — deeper and wider than a Gun ball's dent (hitDent).
+   */
+  hitBendables(b, was, dv) {
+    const list = this.bendables().filter((m) => !isInside(m, b.obj));
+    if (!list.length) return;
+    const s = this.app.personScale || 1, box = new THREE.Box3().setFromObject(b.obj).expandByScalar(0.03 * s);
+    const c = box.getCenter(new THREE.Vector3()), dir = new THREE.Vector3(was.x, was.y, was.z).normalize();
+    const { depth, r } = this.hitDent(b.mass, b.size, dv);
+    let fixed = false;
+    for (const m of list) {
+      const mb = new THREE.Box3().setFromObject(m);
+      if (!mb.intersectsBox(box)) continue;
+      let hit = null;
+      for (const d of [dir, mb.getCenter(new THREE.Vector3()).sub(c).normalize()]) {
+        if (!d.lengthSq()) continue;
+        hit = new THREE.Raycaster(c, d, 0, b.size * 0.75 + 0.1 * s).intersectObject(m, false)[0];
+        if (hit) break;
+      }
+      if (!hit) continue;
+      this.impacts.dent(m, hit.point, dir, depth, r);
+      if (!this.bodies.some((x) => isInside(m, x.obj))) fixed = true;
+    }
+    if (fixed) this.app.scheduleColliderRebuild?.(); // (you walk on the dented shape)
   }
 
   /** Knock Detachable part m off where it is (a hit from a loose thing or from you): at p, velocity v (m/s) given to it. */
@@ -567,6 +616,7 @@ export class WalkPhysics {
     }
     if (b.breakable.length && dv >= BREAK_AT && sp >= BREAK_AT) this.breakOnLanding(b, was, dv);
     if (dv >= HIT_DETACH_AT && sp >= HIT_DETACH_AT) this.hitDetachables(b, was, dv); // what it fell on / ran into
+    if (dv >= HIT_BEND_AT && sp >= HIT_BEND_AT) this.hitBendables(b, was, dv);
     if (dv >= DETACH_AT && sp >= DETACH_AT) { // Detachable parts come off when it lands hard
       const parts = [];
       b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && !b.detached?.has(m) && isDetachable(m)) parts.push(m); });
@@ -582,8 +632,8 @@ export class WalkPhysics {
     const rc = new THREE.Raycaster(new THREE.Vector3(t.x, t.y, t.z).addScaledVector(dir, b.size * 1.5), dir.clone().negate(), 0, b.size * 3);
     const hit = rc.intersectObjects(b.bendable, false)[0];
     if (!hit) return;
-    const r = Math.min(b.size * 0.35, 0.6 * (this.app.personScale || 1)), depth = Math.min(r * 0.6, (dv - BEND_AT + 1) * 0.012 * r * 4);
-    this.impacts.dent(hit.object, hit.point, dir.negate(), depth, r);
+    const { depth, r } = this.hitDent(b.mass, b.size, dv); // (as much as it would dent something else — more than a Gun ball)
+    this.impacts.dent(hit.object, hit.point, dir.negate(), Math.min(depth, b.size * 0.3), Math.min(r, b.size * 0.6));
   }
 
   /**
@@ -639,7 +689,7 @@ export class WalkPhysics {
 
   /** Leaving walk mode (or another scene): everything back where it was, the walking collision with it again. */
   reset() {
-    this.detList = null;
+    this.detList = null; this.bendList = null;
     this.app.gun?.reset();
     if (this.impacts.restore()) this.app.scheduleColliderRebuild?.(); // shattered and dented meshes back as they were
     for (const pc of [...this.pieces]) this.dropPiece(pc);

@@ -92,7 +92,7 @@ export function setBehaviour(app, meshes, b) {
   }
   const all = meshes.map(parse)[0], name = [BEHAVIOURS.find(([id]) => id === all.kind)?.[1], all.detach ? 'Detachable' : ''].filter(Boolean).join(' + ');
   app.recordMaterial(meshes, before, 'Material behaviour');
-  if (app.walkPhys) app.walkPhys.detList = null; // (walk mode's list of Detachable parts)
+  if (app.walkPhys) app.walkPhys.detList = app.walkPhys.bendList = null; // (walk mode's list of Detachable parts)
   app.session.saveState();
   app.renderSelection();
   app.toast(name ? `Behaviour: ${name}` : 'Behaviour cleared', '', 1200);
