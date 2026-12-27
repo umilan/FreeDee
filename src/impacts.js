@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 
 const MAX_PIECES = 36; // per hit: more faces than this go in clumps
+const _tri = new THREE.Triangle();
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3(), _inv = new THREE.Matrix4();
 
 export class Impacts {
@@ -38,7 +39,7 @@ export class Impacts {
    * Shatter mesh around world point p (radius r, world): its faces there come off. Returns the pieces as
    * [{ geometry (world positions minus centre), centre, points (for the hull, minus centre), normal, area, material }].
    */
-  shatter(mesh, faceIndex, p, r) {
+  shatter(mesh, faceIndex, p, r, box = null) { // (box: a world Box3 — the faces that touch it come off instead)
     const g0 = mesh.geometry, P = g0.attributes.position;
     if (!P) return [];
     const I = g0.index, F = (I ? I.count : P.count) / 3;
@@ -49,6 +50,11 @@ export class Impacts {
     const off = new Uint8Array(F), list = [];
     for (let f = 0; f < F; f++) {
       _a.fromBufferAttribute(P, vi(f, 0)); _b.fromBufferAttribute(P, vi(f, 1)); _c.fromBufferAttribute(P, vi(f, 2));
+      if (box) {
+        _tri.set(_a.applyMatrix4(mesh.matrixWorld), _b.applyMatrix4(mesh.matrixWorld), _c.applyMatrix4(mesh.matrixWorld));
+        if (box.intersectsTriangle(_tri)) { off[f] = 1; list.push(f); }
+        continue;
+      }
       const cx = (_a.x + _b.x + _c.x) / 3 - lp.x, cy = (_a.y + _b.y + _c.y) / 3 - lp.y, cz = (_a.z + _b.z + _c.z) / 3 - lp.z;
       if (f === faceIndex || cx * cx + cy * cy + cz * cz < lr2) { off[f] = 1; list.push(f); }
     }

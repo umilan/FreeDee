@@ -35,12 +35,16 @@ const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than thi
 const GROUND_HALF = 50;        // m: half the ground plate's thickness (very hard: nothing passes through)
 export const PIECE_LIFE = 0.5; // (Gun balls too: gun.js)        // s: shattered pieces are removed this long after they break off
 export const PIECE_FADE = 0.2;        // s: shrinking away before that
+const HIT_BREAK_AT = 2.5;     // m/s: a loose thing that stops faster than this shatters the Breakable things it hit
+const CRUSH_KG = 150;         // kg (× person size³): a thing this heavy resting on a Breakable thing crushes it, bit by bit
+const CRUSH_EVERY = 0.3;
+const CRUSH_AT = [-0.49, 0, 0.49].flatMap((x) => [-0.49, 0, 0.49].map((z) => [x, z])); // where under it (shares of its width)      // s: how often it breaks away what is under it
 const HIT_BEND_AT = 2;        // m/s: a loose thing that stops faster than this dents the Bendable things it hit
 const HIT_DENT_MIN = 0.07, HIT_DENT_MAX = 0.4, HIT_R_MIN = 0.22, HIT_R_MAX = 1.2; // m (× person size): a thing's dent — always more than a Gun ball's (0.05 deep, 0.16 wide)
 const HIT_DETACH_AT = 1.5;    // m/s: a loose thing that stops faster than this knocks off the Detachable parts it hit
 const DETACH_AT = 3;         // m/s: Detachable parts come off a thing that stops faster than this
 const BREAK_AT = 3;          // m/s: a Breakable thing that stops faster than this shatters where it hit (all of it from 3 × this: a fall of ~4 m)
-const _ray = new THREE.Ray(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _sc = new THREE.Vector3();
+const _ray = new THREE.Ray(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _sc = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
 
 let R = null; // the Rapier module, once loaded
 async function rapier() {
@@ -213,6 +217,82 @@ export class WalkPhysics {
       if (!this.bodies.some((x) => isInside(m, x.obj))) fixed = true;
     }
     if (fixed) this.app.scheduleColliderRebuild?.(); // (you walk on the dented shape)
+  }
+
+  /** Every Breakable mesh of the open models (loose or not) — kept until something changes. */
+  breakables() {
+    if (!this.breakList) {
+      this.breakList = [];
+      for (const e of this.app.models.entries) e.inner?.traverse((m) => { if (m.isMesh && !m.userData.lookPart && !m.userData.splitIslands && m.visible !== false && behaviourOfMesh(m) === 'breakable') this.breakList.push(m); });
+    }
+    return this.breakList;
+  }
+
+  /** Shatter Breakable mesh m around hit (a raycast hit on it), radius r, pieces flying with v; the walking floor follows. */
+  breakAt(m, hit, r, v) {
+    if (!hit || hit.faceIndex == null || !m.geometry?.index?.count) return false;
+    const pieces = this.impacts.shatter(m, hit.faceIndex, hit.point, r);
+    if (!pieces.length) return false;
+    this.addPieces(pieces, v, this.app.viewer.scene);
+    if (!this.bodies.some((x) => isInside(m, x.obj))) this.app.scheduleColliderRebuild?.(); // (a fixed one: you walk on what is left)
+    return true;
+  }
+
+  /**
+   * Loose thing b stopped hard: the Breakable things it ran into (not its own parts) shatter where it hit them — a
+   * patch as wide as half of it, wider the harder (from 3 × HIT_BREAK_AT: as wide as it).
+   */
+  hitBreakables(b, was, dv) {
+    const list = this.breakables().filter((m) => !isInside(m, b.obj));
+    if (!list.length) return;
+    const s = this.app.personScale || 1, box = new THREE.Box3().setFromObject(b.obj).expandByScalar(0.03 * s);
+    const c = box.getCenter(new THREE.Vector3()), dir = new THREE.Vector3(was.x, was.y, was.z).normalize();
+    const r = THREE.MathUtils.clamp(b.size * (dv >= HIT_BREAK_AT * 3 ? 0.8 : 0.4) * Math.sqrt(dv / HIT_BREAK_AT), 0.15 * s, 3 * s);
+    const splash = dir.clone().multiplyScalar(Math.min(dv, 8) * 0.5);
+    for (const m of list) {
+      const mb = new THREE.Box3().setFromObject(m);
+      if (!mb.intersectsBox(box)) continue;
+      let hit = null;
+      for (const d of [dir, mb.getCenter(new THREE.Vector3()).sub(c).normalize()]) {
+        if (!d.lengthSq()) continue;
+        hit = new THREE.Raycaster(c, d, 0, b.size * 0.75 + 0.1 * s).intersectObject(m, false)[0];
+        if (hit) break;
+      }
+      if (hit) this.breakAt(m, hit, r, splash);
+    }
+  }
+
+  /**
+   * Heavy loose things resting on Breakable things crush them: every CRUSH_EVERY s, what is under one (the faces its
+   * bottom touches) breaks away, and it sinks into the hole.
+   */
+  crush(dt) {
+    const s = this.app.personScale || 1, heavy = CRUSH_KG * s * s * s;
+    const cand = this.bodies.filter((b) => !b.gone && b.mass >= heavy && this.held?.b !== b);
+    if (!cand.length) return;
+    const list = this.breakables();
+    if (!list.length) return;
+    for (const b of cand) {
+      if ((b.crushT = (b.crushT || 0) + dt) < CRUSH_EVERY) continue;
+      b.crushT = 0;
+      const v = b.rb.linvel();
+      if (Math.hypot(v.x, v.y, v.z) > 2) continue; // (moving: hits do that)
+      const mine = list.filter((m) => !isInside(m, b.obj));
+      if (!mine.length) continue;
+      // the faces its bottom touches (a thin box at its bottom, a little wider and lower): they break away
+      const box = new THREE.Box3().setFromObject(b.obj), sz = box.getSize(new THREE.Vector3());
+      const foot = new THREE.Box3(new THREE.Vector3(box.min.x - 0.03 * s, box.min.y - 0.06 * s, box.min.z - 0.03 * s), new THREE.Vector3(box.max.x + 0.03 * s, box.min.y + Math.min(0.15 * s, sz.y * 0.2), box.max.z + 0.03 * s));
+      let broke = false;
+      for (const m of mine) {
+        if (!m.geometry?.index?.count || !new THREE.Box3().setFromObject(m).intersectsBox(foot)) continue;
+        const pieces = this.impacts.shatter(m, -1, foot.getCenter(new THREE.Vector3()), 0, foot);
+        if (!pieces.length) continue;
+        this.addPieces(pieces, new THREE.Vector3(0, -1, 0), this.app.viewer.scene);
+        if (!this.bodies.some((x) => isInside(m, x.obj))) this.app.scheduleColliderRebuild?.();
+        broke = true;
+      }
+      if (broke) b.rb.wakeUp(); // (it sinks into what broke)
+    }
   }
 
   /** Knock Detachable part m off where it is (a hit from a loose thing or from you): at p, velocity v (m/s) given to it. */
@@ -488,6 +568,7 @@ export class WalkPhysics {
     if (this.staticKey && this.staticKey[0] === c && this.staticKey[1] === gy && inside) return;
     for (const f of this.fixed) this.world.removeCollider(f, true);
     this.fixed = [];
+    for (const b of this.bodies) b.rb.wakeUp(); // (what rested on a part that broke away falls now)
     this.region = now.clone().expandByScalar(reach * 2);
     this.staticKey = [c, gy];
     if (c) {
@@ -561,6 +642,7 @@ export class WalkPhysics {
     const n = Math.max(1, Math.ceil(dt * 60 - 0.01));
     w.timestep = dt / n;
     for (let i = 0; i < n; i++) { this.carry(dt / n); w.step(); }
+    this.crush(dt); // heavy things on Breakable ones
     const gy = this.app.physGroundY?.() ?? this.app.groundY;
     for (const b of this.bodies) {
       const t = b.rb.translation();
@@ -629,6 +711,7 @@ export class WalkPhysics {
     if (b.breakable.length && dv >= BREAK_AT && sp >= BREAK_AT) this.breakOnLanding(b, was, dv);
     if (dv >= HIT_DETACH_AT && sp >= HIT_DETACH_AT) this.hitDetachables(b, was, dv); // what it fell on / ran into
     if (dv >= HIT_BEND_AT && sp >= HIT_BEND_AT) this.hitBendables(b, was, dv);
+    if (dv >= HIT_BREAK_AT && sp >= HIT_BREAK_AT) this.hitBreakables(b, was, dv);
     if (dv >= DETACH_AT && sp >= DETACH_AT) { // Detachable parts come off when it lands hard
       const parts = [];
       b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && !b.detached?.has(m) && isDetachable(m)) parts.push(m); });
@@ -701,7 +784,7 @@ export class WalkPhysics {
 
   /** Leaving walk mode (or another scene): everything back where it was, the walking collision with it again. */
   reset() {
-    this.detList = null; this.bendList = null;
+    this.detList = null; this.bendList = null; this.breakList = null;
     this.app.gun?.reset();
     const dented = this.impacts.restore(); // shattered and dented meshes back as they were
     if (this.islands.restore() || dented) this.app.scheduleColliderRebuild?.(); // (Detachable meshes whole again)
