@@ -8,6 +8,7 @@ Copied unchanged from npm so the app needs no CDN and no build step.
 | [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) | 0.10.1 | MIT (`three-mesh-bvh/LICENSE`) | `build/index.module.js` |
 | [three-bvh-csg](https://github.com/gkjohnson/three-bvh-csg) | 0.0.19 | MIT (`three-bvh-csg/LICENSE`) | `build/index.module.js` (Boolean and Cut: union, subtract, intersect) |
 | [laz-perf](https://github.com/hobuinc/laz-perf) | 0.0.7 | Apache-2.0 | `lib/web/laz-perf.js` + `.wasm` (LAZ decompression) |
+| [opentype.js](https://opentype.js.org) | 1.3.4 | MIT (`opentype/LICENSE`) | `dist/opentype.module.js` as `opentype/opentype.module.js` (reads the Google fonts of the Text tool, `src/text3d.js`) |
 | [Rapier](https://rapier.rs) (`@dimforge/rapier3d-compat`) | 0.21.0 | Apache-2.0 (`rapier/LICENSE`) | `dist/rapier.mjs` as `rapier/rapier.mjs` (wasm inlined; loaded only when walk mode's Poke is first used) |
 
 To upgrade, `npm i three@x three-mesh-bvh@y laz-perf@z` somewhere else and copy the same files over.

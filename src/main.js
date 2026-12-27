@@ -72,6 +72,7 @@ import { PRIMITIVES, makePrimitive, quadEdges, flipGeometry } from './primitives
 import { extrude, bevel, bindMeshTools, MESH_OPS, growOnce } from './meshops.js';
 import { drawCancel } from './draw.js';
 import { PrimPanel } from './primpanel.js';
+import { TextTool } from './text3d.js';
 import { PrimHandles } from './primhandles.js';
 import { MODES as OSEL_MODES } from './objsel.js';
 const OSEL_ICON = { marquee: 'osel', lasso: 'oselLasso', poly: 'oselPoly', brush: 'oselBrush' };
@@ -262,6 +263,7 @@ class App {
     this.gizmo = new Gizmo(this);
     this.healer = new Healer(this);
     this.primPanel = new PrimPanel(this);
+    this.textTool = new TextTool(this); // toolbar → Text (text3d.js)
     this.primHandles = new PrimHandles(this); // size handles on a selected shape from Add
     this.viewer.onLateUpdate(() => { if (this.gizmo?.pickEl) this.gizmo.updatePivotPick(); this.primHandles.update(); }); // (after the camera moved: no lag)
     this.objSym = new ObjectSymmetry(this); // Actions → Symmetry: mirror copies / flips
@@ -351,13 +353,16 @@ class App {
       ['pick', 'pick', 'Select (V) — click objects, drag to orbit, Space/right-drag to pan · rest the pointer here for Lasso (L), Polyline lasso (⇧L), Marquee (M), Brush (P)'],
       ['add', 'primCube', 'Add — 3D shapes (cube, sphere, cylinder…) and a 2D plane, 1 m, placed where you look'],
       ['measure', 'measure', 'Measure (Shift+M) — distance; rest the pointer here for the menu'],
+      ['text', 'type', 'Text (Shift+T) — 3D text in a Google font: type it in the panel, set alignment, letter spacing, line height and weight; on a face it can become a texture decal'],
       ['paint', 'brush', 'Paint (B) — spray colour onto the texture (clone too)'],
       ['sep'],
       ['objSym', 'symmetry', 'Symmetry — a live mirrored copy of the selection, in a Symmetry group with a Mirror plane you move or turn (the copy follows)'],
+      ['sep'],
       ['objBool', 'boolean', 'Boolean — combine the selected objects (Union, Subtract, Intersect) in a live Boolean group: move or edit them and the result follows; Apply makes it a mesh'],
       ['objCut', 'scissors', 'Cut — cut or crop the selection with a plane, box, sphere or cylinder that you place with the gizmo'],
       ['objMerge', 'merge', 'Merge — the selected meshes become one mesh that looks the same: every part keeps its materials and textures'],
       ['objSeparate', 'separate', 'Separate parts — a mesh made of pieces that share no point becomes a group of one mesh per piece, each with its own centre'],
+      ['sep'],
       ['objEdit', 'editMesh', 'Edit mesh (Enter) — its points, edges and faces, with its wireframe shown and the rest greyed'],
     ];
     const mk = (parent, id, ic, title) => {
@@ -513,6 +518,7 @@ class App {
         break;
       }
       case 'objSeparate': this.separateSelected(); break;
+      case 'text': case 'textTool': if (this.mode.orbit || !this.models.entries.length) this.textTool.add(); break; // (not while walking)
       case 'objMerge': this.mergeSelected(); break;
       case 'meSeparate': { const m = this.meshEdit; if (!m) break; this.exitMeshEdit(); this.tree.setSelection([m], m); this.separateSelected(); break; } // (the mesh it edits goes: back to objects)
       case 'objCut': if (this.tree.selected) this.boolTool.toggle('cut'); else this.toast('Select objects to cut', '', 1400); break;
@@ -2106,7 +2112,7 @@ class App {
       ${meshes ? `<div class="row"><label>Meshes</label><span class="val">${meshes.toLocaleString()} · ${Math.round(tris).toLocaleString()} tris</span></div>` : ''}
       ${this.meshEdit === o && !multi ? '<div id="me-geo"></div>' : ''}
       ${pts ? `<div class="row"><label>Points</label><span class="val">${pts.toLocaleString()}</span></div>` : ''}
-      ${this.gizmo.panelHtml(this.primPanel.panelHtml(sel))}
+      ${this.gizmo.panelHtml(this.primPanel.panelHtml(sel) + this.textTool.panelHtml(sel))}
       <div id="tool-slot-anchor" class="sec-slot"></div>
       ${allMeas || sel.every((x) => x.userData.symPlane) ? (sel.every((x) => x.userData.symPlane) ? '<p class="muted">Move or turn the mirror (gizmo) — the mirrored copy follows it.</p>' : '') : `<div class="divider"></div><div class="section-title mat-head">${nMat === 1 ? 'Material' : 'Materials'} <span class="sec-count" title="${nMat} different material${nMat === 1 ? '' : 's'} in the selection (and inside it)">(${nMat})</span><span class="sec-acts">${this.materialActs(sel)}</span></div>${this.lookRows(sel)}`}
       ${allMeas ? '' : this.healer.panelHtml(sel)}
@@ -2121,6 +2127,7 @@ class App {
     this.bindAdjustRows(el, sel);
     this.gizmo.bindPanel(el);
     this.primPanel.bindPanel(el, sel);
+    this.textTool.bindPanel(el, sel);
     this.healer.bindPanel(el, sel);
     this.updateEditInfo();
     el.querySelector('[data-s="fit"]').onclick = () => this.fitView(multi ? sel : o);
