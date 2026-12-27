@@ -2319,3 +2319,8 @@ body.decal-pick #viewport canvas { cursor: copy !important; }
 .behave-seg { display: flex; flex-wrap: nowrap; }
 .behave-seg button { flex: 1 1 0; min-width: 0; padding-left: 2px; padding-right: 2px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mat-list.dragging .mat-folder:not(.drop-on) .mat-sub::after { content: 'drop here'; }
+
+/* Settings → Walk → Physics quality: Performance ← slider → Realistic */
+.quality-row { display: flex; align-items: center; gap: 8px; }
+.quality-row input[type=range] { flex: 1; min-width: 0; }
+.quality-row .muted { font-size: 11px; white-space: nowrap; }

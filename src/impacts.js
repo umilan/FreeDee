@@ -6,8 +6,8 @@
 // A mesh gets a geometry of its own for this (the file's is kept), and leaving walk mode puts every one back —
 // like loose things, none of it is saved or in the undo history.
 import * as THREE from 'three';
+import { piecesPerBreak, piecesAtOnce } from './physquality.js';
 
-const MAX_PIECES = 36; // per hit: more faces than this go in clumps
 const _tri = new THREE.Triangle();
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3(), _inv = new THREE.Matrix4();
 
@@ -61,7 +61,7 @@ export class Impacts {
     if (!list.length) return [];
     // clumps: one piece per face, or per cell of a grid when there are many
     const groups = new Map();
-    const busy = this.app?.walkPhys?.pieces?.length || 0, MAXP = busy > 150 ? 10 : busy > 60 ? 20 : MAX_PIECES; // (many pieces flying already: fewer, bigger ones)
+    const busy = this.app?.walkPhys?.pieces?.length || 0, most = piecesPerBreak(), cap = piecesAtOnce(), MAXP = busy > cap * 0.4 ? Math.max(4, most / 4) : busy > cap * 0.15 ? Math.max(6, most / 2) : most; // (Physics quality; many pieces flying already: fewer, bigger ones)
     if (list.length <= MAXP) list.forEach((f) => groups.set(f, [f]));
     else {
       const lo = new THREE.Vector3(Infinity, Infinity, Infinity), hi = lo.clone().negate();
@@ -117,6 +117,9 @@ export class Impacts {
       for (let f = gr.start / 3, e = Math.min(F, (gr.start + gr.count) / 3); f < e; f++) if (!off[f]) { keep[w++] = vi(f, 0); keep[w++] = vi(f, 1); keep[w++] = vi(f, 2); }
       if (gr.materialIndex !== undefined) groups2.push([start, w - start, gr.materialIndex]);
     }
+    const lost = (this.lost ||= new Map()).get(mesh) || []; // (the faces that went, as point triples: physics.js patchCollider)
+    for (const f of list) lost.push(vi(f, 0), vi(f, 1), vi(f, 2));
+    this.lost.set(mesh, lost);
     const g = new THREE.BufferGeometry();
     for (const [k, a] of Object.entries(g0.attributes)) g.setAttribute(k, a);
     g.setIndex(new THREE.BufferAttribute(keep.subarray(0, w), 1));
@@ -133,6 +136,7 @@ export class Impacts {
   dent(mesh, p, dir, depth, r) {
     const g = this.own(mesh, true), P = g.attributes.position;
     if (!P) return;
+    (this.moved ||= new Set()).add(mesh); // (its points moved: physics.js patchCollider)
     mesh.updateWorldMatrix(true, false);
     _inv.copy(mesh.matrixWorld).invert();
     const s = Math.max(1e-6, mesh.matrixWorld.getMaxScaleOnAxis());
@@ -155,6 +159,7 @@ export class Impacts {
   restore() {
     for (const [mesh, g] of this.orig) { if (mesh.geometry !== g) { mesh.geometry.dispose?.(); mesh.geometry = g; } }
     this.orig.clear(); this.ownPoints.clear();
+    this.lost?.clear(); this.moved?.clear();
     for (const c of this.hidden) c.visible = true;
     this.hidden.clear();
     const s = this.shattered;

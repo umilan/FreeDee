@@ -142,8 +142,10 @@ export function sculptPress(app, e0) {
     const dist = pw.clone().applyMatrix4(cam.matrixWorldInverse).z;
     return (2 * Math.abs(dist) * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))) / r.height;
   };
+  const movedG = new Set(); // welded points moved since the last refresh (their normals around them are worked out again)
   const write = (gs) => { // the welded points → every copy of them
     for (const g of gs) {
+      movedG.add(g);
       const x = gp[3 * g], y = gp[3 * g + 1], z = gp[3 * g + 2];
       for (let k = d.gOff[g]; k < d.gOff[g + 1]; k++) P.setXYZ(d.gItems[k], x, y, z);
     }
@@ -262,12 +264,49 @@ export function sculptPress(app, e0) {
     write(gs);
     dirty = true;
   };
+  // the faces at each point (built once a stroke, for localNormals)
+  let at = null;
+  const facesAt = () => {
+    if (at) return at;
+    const I = geom.index.array, nv = P.count, cnt = new Uint32Array(nv + 1);
+    for (let i = 0; i < geom.index.count; i++) cnt[I[i] + 1]++;
+    for (let v = 0; v < nv; v++) cnt[v + 1] += cnt[v];
+    const fill = cnt.slice(0, nv), list = new Uint32Array(geom.index.count);
+    for (let i = 0; i < geom.index.count; i++) list[fill[I[i]]++] = (i / 3) | 0;
+    return (at = { off: cnt, list });
+  };
+  const fa = new THREE.Vector3(), fb = new THREE.Vector3(), fc = new THREE.Vector3();
+  /** The normals of the points around the moved ones, as computeVertexNormals would give them (false: do them all). */
+  const localNormals = () => {
+    if (!N || !geom.index || movedG.size > ng * 0.3) return false;
+    const { off, list } = facesAt(), I = geom.index.array;
+    const verts = new Set(), faces = new Set();
+    for (const g of movedG) for (let k = d.gOff[g]; k < d.gOff[g + 1]; k++) { const v = d.gItems[k]; for (let j = off[v]; j < off[v + 1]; j++) faces.add(list[j]); }
+    for (const f of faces) { verts.add(I[3 * f]); verts.add(I[3 * f + 1]); verts.add(I[3 * f + 2]); }
+    const fn = new Map(), faceN = (f) => {
+      let n = fn.get(f);
+      if (!n) {
+        fa.fromBufferAttribute(P, I[3 * f]); fb.fromBufferAttribute(P, I[3 * f + 1]); fc.fromBufferAttribute(P, I[3 * f + 2]);
+        n = fc.sub(fb).cross(fa.sub(fb)).clone(); fn.set(f, n); // (as three.js: (c − b) × (a − b), by its area)
+      }
+      return n;
+    };
+    const s = new THREE.Vector3();
+    for (const v of verts) {
+      s.set(0, 0, 0);
+      for (let j = off[v]; j < off[v + 1]; j++) s.add(faceN(list[j]));
+      s.normalize(); N.setXYZ(v, s.x, s.y, s.z);
+    }
+    N.needsUpdate = true;
+    return true;
+  };
   let raf = 0;
   const refresh = () => { // shading and picking follow the new shape (at most once a frame)
     raf = 0;
     if (!dirty) return;
     dirty = false;
-    geom.computeVertexNormals();
+    if (!localNormals()) geom.computeVertexNormals(); // (just around what moved: a dense mesh costs no more than a small one)
+    movedG.clear();
     bvh.refit();
     geom.computeBoundingSphere();
     vs.render?.();

@@ -16,7 +16,7 @@ export function buildCollider(root, extraGeoms = [], maxTris = 12_000_000, opts 
   const addPart = (object, pos, index, matrix) => {
     const tris = index ? index.count / 3 : pos.count / 3;
     if (iCount / 3 + tris > maxTris) return false;
-    parts.push({ object, pos, index, matrix, vStart: vCount });
+    parts.push({ object, pos, index, matrix, vStart: vCount, boxed: false });
     vCount += pos.count; iCount += tris * 3;
     return true;
   };
@@ -60,7 +60,7 @@ export function buildCollider(root, extraGeoms = [], maxTris = 12_000_000, opts 
   geom.setIndex(new THREE.BufferAttribute(index.subarray(0, ip), 1));
   geom.boundsTree = new MeshBVH(geom, { maxLeafSize: 16 });
   const collider = new THREE.Mesh(geom);
-  collider.userData.parts = parts.map((p) => ({ object: p.object, vStart: p.vStart }));
+  collider.userData.parts = parts.map((p) => ({ object: p.object, vStart: p.vStart, count: p.pos.count, exact: !!p.object && !p.object.isInstancedMesh && !boxed.has(p.object) }));
   collider.userData.truncated = truncated;
   collider.userData.boxed = boxed; // (pick() looks at their real triangles)
   collider.userData.triangles = ip / 3;
@@ -103,6 +103,45 @@ function boxOf(g) {
   const { min: a, max: c } = g.boundingBox, p = [];
   for (let i = 0; i < 8; i++) p.push(i & 4 ? c.x : a.x, i & 2 ? c.y : a.y, i & 1 ? c.z : a.z);
   return [new THREE.BufferAttribute(new Float32Array(p), 3), BOX_INDEX];
+}
+
+/**
+ * Walk mode broke or dented meshes (impacts.js): bring the walking collision up to date without building it again.
+ * `lost`: mesh → the point triples of the faces it lost (they shrink to a point: nothing to hit); `moved`: meshes
+ * whose points moved (copied again). Then the search tree is refitted (linear, no sorting). Their points must be the
+ * ones it was built from (shatter only drops faces, dent only moves points). Returns false when it can't (a boxed,
+ * instanced or new mesh, another point count): then build it again.
+ */
+export function patchCollider(collider, meshes, lost = new Map(), moved = new Set()) {
+  const parts = collider?.userData.parts, geom = collider?.geometry;
+  if (!parts || !geom?.boundsTree) return false;
+  const P = geom.attributes.position, I = geom.index.array;
+  const todo = [];
+  for (const m of meshes) {
+    const p = parts.find((x) => x.object === m);
+    if (!p) { if (m.visible === false || m.userData.noCollide) continue; return false; } // (not in it: if it should be, build)
+    const pos = m.geometry?.attributes?.position;
+    if (!p.exact || !pos || pos.count !== p.count) return false;
+    todo.push([m, p, pos]);
+  }
+  const gone = new Map(); // first point (collision numbering) → [second, third, …] of faces that went
+  for (const [m, p, pos] of todo) {
+    if (moved.has(m)) {
+      m.updateWorldMatrix(true, false);
+      for (let i = 0; i < pos.count; i++) { _v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld); P.setXYZ(p.vStart + i, _v.x, _v.y, _v.z); }
+    }
+    const l = lost.get(m);
+    if (l) for (let i = 0; i < l.length; i += 3) { const a = l[i] + p.vStart; let r = gone.get(a); if (!r) gone.set(a, (r = [])); r.push(l[i + 1] + p.vStart, l[i + 2] + p.vStart); }
+  }
+  if (gone.size) for (let t = 0; t < I.length; t += 3) {
+    const r = gone.get(I[t]);
+    if (!r) continue;
+    for (let k = 0; k < r.length; k += 2) if (r[k] === I[t + 1] && r[k + 1] === I[t + 2]) { I[t + 1] = I[t + 2] = I[t]; break; }
+  }
+  P.needsUpdate = true; geom.index.needsUpdate = true;
+  geom.boundsTree.refit();
+  collider.userData.patched = (collider.userData.patched || 0) + 1; // (walkphys copies its floor again)
+  return true;
 }
 
 /** Map a hit's face back to the source object. */

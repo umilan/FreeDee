@@ -1482,6 +1482,8 @@ class App {
         ${this.sliderField('w-colBudget', { min: 0, max: 3000, step: 50, value: Math.round((settings.collisionBudget ?? DEFAULTS.collisionBudget) / 1000), def: DEFAULTS.collisionBudget / 1000, unit: 'k' })}</div>
       ${sset('walkDensity', '<span title="What everything weighs for Grab (4): one material for all — wood ≈ 500, water 1000, concrete ≈ 2400, steel ≈ 7850 kg/m³. Weight = volume × this; you push light things, heavy ones stop you.">Material density</span>', 50, 8000, 50, 'kg/m³')}
       ${sset('gunPower', '<span title="Gun (5): how hard a ball hits — its push, how deep (and, less, how wide) it dents, how wide it shatters. 1× is the usual; up to 20×">Gun impact</span>', 0.1, 20, 0.1, '×')}
+      <div class="row"><label for="w-physQuality" title="How much work walk mode's physics does at its busiest. Towards Performance: fewer, bigger broken pieces and fewer at once, pieces pass through each other, 30 simulation steps a second, simpler shapes for loose things, your body checked against Detachable things less often. Towards Realistic: up to 60 pieces a break and 600 at once, pieces collide with each other, 120 steps a second, more careful solving, detailed shapes. Double-click: back to the middle.">Physics quality</label></div>
+      <div class="row quality-row"><span class="muted">Performance</span><input id="w-physQuality" type="range" min="0" max="1" step="0.05" value="${settings.physQuality ?? 0.5}" data-quality aria-label="Physics quality: performance to realistic"><span class="muted">Realistic</span></div>
       ${sset('pieceLife', '<span title="How long broken-off pieces of Breakable things (and Gun balls after their first hit) stay before they shrink away. Shorter: less to simulate and draw. 0.1–10 s">Broken pieces last</span>', 0.1, 10, 0.1, 's')}
       ${sset('hitPower', '<span title="Bendable things: how much they bend when they land on the ground (or anything) or something lands on them — the dent\'s depth × this, its width × its square root. 1× is the usual; up to 20×. The Gun has its own (Gun impact)">Hit impact (Bendable)</span>', 0.1, 20, 0.1, '×')}
       ${scheck('gunKnocks', `<span title="Gun (5): a ball knocks an ordinary thing (no material behaviour, smaller than 3 m × person size, not what you stand on) loose and pushes it. Off: only Breakable / Bendable things and loose things answer.">Gun knocks things loose</span>`)}
@@ -1495,6 +1497,8 @@ class App {
     this.bindSliderField(el, 'w-speed', (v) => { this.speedMult = Math.max(0.01, v / base); this.updateHud(); });
     this.bindSliderField(el, 'w-person', (v) => { if (v > 0) this.setPersonScale(v, true); });
     this.bindSliderField(el, 'w-colBudget', (v) => setSetting('collisionBudget', Math.round(v) * 1000)); // (thousands of triangles)
+    const q = el.querySelector('[data-quality]');
+    if (q) { q.addEventListener('input', () => setSetting('physQuality', +q.value)); q.addEventListener('dblclick', () => { q.value = 0.5; setSetting('physQuality', 0.5); }); }
     el.querySelectorAll('input[type=range][data-wset]').forEach((r) => { const key = r.dataset.wset; this.bindSliderField(el, `w-${key}`, (v) => setSetting(key, v)); });
     el.querySelectorAll('[data-wcheck]').forEach((c) => { c.onchange = () => setSetting(c.dataset.wcheck, c.checked); });
     this._walkTabState = `${fly}|${this.mode.noclip}`;

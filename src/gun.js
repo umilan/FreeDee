@@ -183,7 +183,7 @@ export class WalkGun {
     if (beh === 'breakable' && hit.faceIndex >= 0) {
       if (!(await phys.ready())) return;
       const pieces = phys.impacts.shatter(m, hit.faceIndex, hit.point, SHATTER_R * s * wide);
-      if (pieces.length) { phys.addPieces(pieces, v.clone().multiplyScalar(wide), app.viewer.scene); if (!loose) phys.floorChanged(); }
+      if (pieces.length) { phys.addPieces(pieces, v.clone().multiplyScalar(wide), app.viewer.scene); if (!loose) phys.floorChanged(m); }
       if (!det) return;
     }
     if (beh === 'bendable') {

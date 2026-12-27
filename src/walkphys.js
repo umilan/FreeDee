@@ -13,15 +13,15 @@
 // that lands hard bends where it hit.
 import * as THREE from 'three';
 import { settings } from './settings.js';
-import { objectForFace, firstHit } from './physics.js';
+import { objectForFace, firstHit, patchCollider } from './physics.js';
 import { runBusy } from './busy.js';
 import { behaviourOfMesh, hasSolid, isDetachable } from './behave.js';
 import { Impacts } from './impacts.js';
 import { Islands } from './islands.js';
+import { piecesAtOnce, piecesTouch, piecesCcd, stepHz, solverPasses, touchEvery, hullPoints } from './physquality.js';
 
 const G = 9.81;              // m/s²
 const STEP_ON = 0.15;        // m (× person size): you step onto loose things lower than this
-const MAX_POINTS = 1500;     // per convex hull (a mesh's vertices, thinned out)
 const MAX_PARTS = 48;        // more meshes than this in one thing: one hull for all of it
 const MAX_STATIC = 600_000;  // triangles of the floor around loose things copied into Rapier
 const GRIP = 0.9;            // the most you push with: GRIP × your weight (what your shoes hold on the floor)
@@ -33,7 +33,6 @@ const KNOCK_MAX = 3;         // m (× person size): the Gun knocks loose only th
 const PIECE_GROUPS = 0x0004fffb; // pieces: in group 3, touching everything but each other (a heap of them: no pairs to work out)
 const FLOOR_QUIET = 0.25;     // s: the walking collision built again when the breaking pauses this long…
 const FLOOR_EVERY = 1;        // s: …or this long after it started at the latest
-const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
 const GROUND_HALF = 50;        // m: half the ground plate's thickness (very hard: nothing passes through)
 /** s: shattered pieces (and Gun balls after their first hit: gun.js) are removed this long after — Settings → Walk. */
@@ -208,7 +207,7 @@ export class WalkPhysics {
     const s = this.app.personScale || 1, box = new THREE.Box3().setFromObject(b.obj).expandByScalar(0.03 * s);
     const c = box.getCenter(new THREE.Vector3()), dir = new THREE.Vector3(was.x, was.y, was.z).normalize();
     const { depth, r } = this.hitDent(b.mass, b.size, dv);
-    let fixed = false;
+    let fixed = null; // (the fixed ones it dented)
     for (const m of list) {
       const mb = new THREE.Box3().setFromObject(m);
       if (!mb.intersectsBox(box)) continue;
@@ -220,9 +219,9 @@ export class WalkPhysics {
       }
       if (!hit) continue;
       this.impacts.dent(m, hit.point, dir, depth, r);
-      if (!this.bodies.some((x) => isInside(m, x.obj))) fixed = true;
+      if (!this.bodies.some((x) => isInside(m, x.obj))) (fixed ||= []).push(m);
     }
-    if (fixed) this.floorChanged(); // (you walk on the dented shape)
+    if (fixed) for (const m of fixed) this.floorChanged(m); // (you walk on the dented shape)
   }
 
   /** Every Breakable mesh of the open models (loose or not) — kept until something changes. */
@@ -240,7 +239,7 @@ export class WalkPhysics {
     const pieces = this.impacts.shatter(m, hit.faceIndex, hit.point, r);
     if (!pieces.length) return false;
     this.addPieces(pieces, v, this.app.viewer.scene);
-    if (!this.bodies.some((x) => isInside(m, x.obj))) this.floorChanged(); // (a fixed one: you walk on what is left)
+    if (!this.bodies.some((x) => isInside(m, x.obj))) this.floorChanged(m); // (a fixed one: you walk on what is left)
     return true;
   }
 
@@ -294,7 +293,7 @@ export class WalkPhysics {
         const pieces = this.impacts.shatter(m, -1, foot.getCenter(new THREE.Vector3()), 0, foot);
         if (!pieces.length) continue;
         this.addPieces(pieces, new THREE.Vector3(0, -1, 0), this.app.viewer.scene);
-        if (!this.bodies.some((x) => isInside(m, x.obj))) this.floorChanged();
+        if (!this.bodies.some((x) => isInside(m, x.obj))) this.floorChanged(m);
         broke = true;
       }
       if (broke) b.rb.wakeUp(); // (it sinks into what broke)
@@ -356,7 +355,7 @@ export class WalkPhysics {
     // every 3rd frame, with the move of the 3 (cheaper; still within a hand's width at walking speed)
     const acc = (this.touchAcc ||= { x: 0, z: 0, dt: 0, n: 0 });
     acc.x += want.x; acc.z += want.z; acc.dt += dt;
-    if (++acc.n < 3) return;
+    if (++acc.n < touchEvery()) return; // (Physics quality)
     want = { x: acc.x, z: acc.z }; dt = acc.dt;
     acc.x = acc.z = acc.dt = acc.n = 0;
     const h = Math.hypot(want.x, want.z);
@@ -384,9 +383,9 @@ export class WalkPhysics {
         hull.set([P[i] + n.x * t / 2, P[i + 1] + n.y * t / 2, P[i + 2] + n.z * t / 2], i * 2);
         hull.set([P[i] - n.x * t / 2, P[i + 1] - n.y * t / 2, P[i + 2] - n.z * t / 2], i * 2 + 3);
       }
-      const rb = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.centre.x, p.centre.y, p.centre.z).setLinearDamping(0.1).setAngularDamping(0.3)); // (no CCD: small and short-lived; the ground plate is thick)
+      const rb = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.centre.x, p.centre.y, p.centre.z).setCcdEnabled(piecesCcd()).setLinearDamping(0.1).setAngularDamping(0.3)); // (CCD only near Realistic: small and short-lived; the ground plate is thick)
       const desc = R.ColliderDesc.convexHull(hull) || R.ColliderDesc.ball(Math.max(0.01, Math.sqrt(p.area) / 2));
-      this.world.createCollider(desc.setMass(Math.max(0.005, p.area * t * density)).setFriction(0.6).setRestitution(0.15).setCollisionGroups(PIECE_GROUPS), rb);
+      this.world.createCollider(desc.setMass(Math.max(0.005, p.area * t * density)).setFriction(0.6).setRestitution(0.15).setCollisionGroups(piecesTouch() ? 0xffffffff : PIECE_GROUPS), rb);
       const k = 0.15 + Math.random() * 0.25, jit = () => (Math.random() - 0.5) * 1.5;
       rb.setLinvel({ x: v.x * k + jit(), y: v.y * k + jit() + 0.5, z: v.z * k + jit() }, true);
       rb.setAngvel({ x: jit() * 6, y: jit() * 6, z: jit() * 6 }, true);
@@ -399,7 +398,7 @@ export class WalkPhysics {
       this.pieces.push({ mesh, rb, born: performance.now() });
       this.pieceSet.add(rb.handle);
     }
-    while (this.pieces.length > MAX_SHARDS) this.dropPiece(this.pieces[0]);
+    while (this.pieces.length > piecesAtOnce()) this.dropPiece(this.pieces[0]);
     // (the floor around them: updateStatic copies more when they fly out of what it has)
   }
 
@@ -408,12 +407,20 @@ export class WalkPhysics {
    * pauses for FLOOR_QUIET s — a burst of hits is one build — but at least every FLOOR_EVERY s while it goes on
    * (something crushing its way down needs the hole).
    */
-  floorChanged() {
+  floorChanged(m = null) {
+    (this.floorMeshes ||= new Set()).add(m); // (null: unknown — built again)
     const now = performance.now();
     this.floorSince ??= now;
     clearTimeout(this.floorTimer);
     const wait = Math.max(0, Math.min(FLOOR_QUIET * 1000, this.floorSince + FLOOR_EVERY * 1000 - now));
-    this.floorTimer = setTimeout(() => { this.floorTimer = null; this.floorSince = null; this.app.rebuildCollider?.(false); }, wait);
+    this.floorTimer = setTimeout(() => {
+      this.floorTimer = null; this.floorSince = null;
+      const ms = [...this.floorMeshes]; this.floorMeshes.clear();
+      const im = this.impacts, ok = !ms.includes(null) && patchCollider(this.app.collider, ms, im.lost, im.moved);
+      for (const m of ms) { im.lost?.delete(m); im.moved?.delete(m); }
+      if (ok) { this.staticKey = null; this.app.viewer.invalidate?.(); return; } // (patched in place: much cheaper)
+      this.app.rebuildCollider?.(false);
+    }, wait);
   }
 
   /** Take a piece away. */
@@ -552,10 +559,10 @@ export class WalkPhysics {
       return new Float32Array(out);
     };
     if (meshes.length && meshes.length <= MAX_PARTS) {
-      for (const m of meshes) parts.push([pointsOf([m], MAX_POINTS), meshVolume(m), new THREE.Box3().setFromObject(m)]);
+      for (const m of meshes) parts.push([pointsOf([m], hullPoints()), meshVolume(m), new THREE.Box3().setFromObject(m)]);
     } else {
       const vol = meshes.reduce((s, m) => s + meshVolume(m), 0);
-      parts.push([meshes.length ? pointsOf(meshes, MAX_POINTS * 3) : new Float32Array(), vol, box0.clone()]);
+      parts.push([meshes.length ? pointsOf(meshes, hullPoints() * 3) : new Float32Array(), vol, box0.clone()]);
     }
     const total = parts.reduce((s, p) => s + p[1], 0) || 1;
     const mass = Math.max(0.05, total * density);
@@ -601,12 +608,12 @@ export class WalkPhysics {
     for (const b of [...this.bodies, ...this.pieces]) { const t = b.rb.translation(); now.expandByPoint(_p.set(t.x, t.y, t.z)); }
     const reach = Math.max(4 * (app.personScale || 1), ...this.bodies.map((b) => b.size * 2));
     const inside = this.region && this.region.containsBox(now.clone().expandByScalar(reach / 2));
-    if (this.staticKey && this.staticKey[0] === c && this.staticKey[1] === gy && inside) return;
+    if (this.staticKey && this.staticKey[0] === c && this.staticKey[1] === gy && this.staticKey[2] === c?.userData.patched && inside) return;
     for (const f of this.fixed) this.world.removeCollider(f, true);
     this.fixed = [];
     for (const b of this.bodies) b.rb.wakeUp(); // (what rested on a part that broke away falls now)
     this.region = now.clone().expandByScalar(reach * 2);
-    this.staticKey = [c, gy];
+    this.staticKey = [c, gy, c?.userData.patched];
     if (c) {
       const v = [];
       const reg = this.region;
@@ -675,7 +682,8 @@ export class WalkPhysics {
       if (want.y < 0 && got.y > want.y + 1e-4) { player.velocity.y = 0; player.onGround = true; player.groundTime = 0; } // standing on one
       this.pushes(want, frameDt, dt);
     }
-    const n = Math.max(1, Math.ceil(dt * 60 - 0.01));
+    const hz = stepHz(), n = Math.max(1, Math.ceil(dt * hz - 0.01)); // (Physics quality: 30 · 60 · 120 steps a second)
+    if (w.integrationParameters && w.integrationParameters.numSolverIterations !== solverPasses()) w.integrationParameters.numSolverIterations = solverPasses();
     w.timestep = dt / n;
     for (let i = 0; i < n; i++) { this.carry(dt / n); w.step(); }
     this.crush(dt); // heavy things on Breakable ones
@@ -835,7 +843,7 @@ export class WalkPhysics {
       b.obj.position.copy(p); b.obj.quaternion.copy(q); b.obj.scale.copy(s); b.obj.updateMatrixWorld(true);
     }
     this.skip.clear(); this.held = null; this.density = 0;
-    clearTimeout(this.floorTimer); this.floorTimer = this.floorSince = null;
+    clearTimeout(this.floorTimer); this.floorTimer = this.floorSince = null; this.floorMeshes?.clear();
     this.bodies = [];
     this.world?.free();
     this.world = null; this.cc = null; this.capsule = null; this.fixed = []; this.region = null; this.staticKey = null;
