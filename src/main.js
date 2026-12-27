@@ -2081,7 +2081,6 @@ class App {
       <div class="divider"></div><div class="section-title">Actions</div>
       <div class="btn-row">
         <button class="btn small primary" data-s="fit" title="Fit in view and orbit around it (A)">Fit (A)</button>
-        ${dis(meshes, `<button class="btn small" data-s="sameMat" title="Select every object that uses the same material as the selection (same material, or same material name)">Select same material</button>`)}
         ${dis(meshes && !this.meshEdit, `<div class="btn-group" role="group" aria-label="Subdivide"><button class="btn small" data-s="subdiv" title="Split every face of the selected meshes into quads (a quad into 4, a triangle into 3) — the shape stays as it is. Again: finer">Subdivide</button><button class="btn small" data-s="subsmooth" title="Split every face into quads and round the shape (Catmull-Clark) — a cube becomes a rounded box. Again: smoother">Smooth</button></div>`)}
         ${dis(meshes && !this.meshEdit, `<button class="btn small${this._reduceOpen ? ' active' : ''}" data-s="reduce" title="Reduce: fewer triangles for the selected meshes — keep the share you set (low poly), the shape as close as it goes">${icon('triangle')} Reduce</button>`)}
         ${dis(meshes && !this.meshEdit && sel.length === 1, `<button class="btn small" data-s="repair" title="Repair mesh: find what is broken — points not joined, broken triangles, flipped faces (dark patches), holes, loose pieces — and fix it (opens mesh edit with its rows)">${icon('wrench')} Repair</button>`)}
@@ -2094,7 +2093,6 @@ class App {
     this.updateEditInfo();
     el.querySelector('[data-s="fit"]').onclick = () => this.fitView(multi ? sel : o);
     el.querySelector('[data-s="selMore"]').onclick = (ev) => { ev.stopPropagation(); this.showSelMenu(ev.currentTarget, sel); };
-    el.querySelector('[data-s="sameMat"]')?.addEventListener('click', () => this.selectSameMaterial(sel));
     this.bindMaterialRow(el, sel);
     el.querySelector('[data-s="replaceTex"]')?.addEventListener('click', () => this.replaceTexture(sel));
     el.querySelector('[data-s="subdiv"]')?.addEventListener('click', () => this.subdivide(sel, false));
@@ -2421,7 +2419,7 @@ class App {
     </div>`;
   }
 
-  /** The Material heading's buttons: Link (break it), Reset material, Pick material. */
+  /** The Material heading's buttons: Select same material, Link (break it), Reset material, Pick material. */
   materialActs(sel) {
     const rows = this.materialsPanel.rowsNow(), keys = this.materialsPanel.selectedKeys(sel);
     const mine = rows.filter((r) => keys.has(r.key));
@@ -2429,7 +2427,8 @@ class App {
     const linkBtn = others
       ? `<button type="button" class="icon-btn mat-act" data-m="unlink" title="Linked: ${mine.length > 1 ? 'these materials are' : 'this material is'} also used by ${others} other object${others === 1 ? '' : 's'} — edits change them too. Click to break the link: the selection gets a material of its own" aria-label="Break the material link">${icon('link')}</button>`
       : `<button type="button" class="icon-btn mat-act" data-m="unlink" disabled title="Not linked: only the selection uses ${mine.length > 1 ? 'these materials' : 'this material'}" aria-label="Material not linked">${icon('unlink')}</button>`;
-    return `${linkBtn}
+    return `<button type="button" class="icon-btn mat-act" data-m="same" title="Select same material: every object that uses the same material as the selection (same material, or same material name)" aria-label="Select same material">${icon('selSame')}</button>
+      ${linkBtn}
       <button type="button" class="icon-btn mat-act" data-m="reset" ${changed ? '' : 'disabled'} title="${changed ? `Reset material: back to the material from the file (also for everything inside the selection${others ? ' and the linked objects' : ''})` : 'Already the material from the file'}" aria-label="Reset material">${icon('reset')}</button>
       <button type="button" class="icon-btn mat-act${this.matPick ? ' active' : ''}" data-m="pick" aria-pressed="${!!this.matPick}" title="Pick material (I): click this, then click any object in the view — the selection gets its material (Esc cancels)" aria-label="Pick material">${icon('eyedropper')}</button>`;
   }
@@ -2443,6 +2442,7 @@ class App {
 
   bindMaterialRow(el, sel) {
     bindBehaviourRow(this, el, () => this.behaveMeshes(sel));
+    el.querySelector('.mat-act[data-m="same"]')?.addEventListener('click', () => this.selectSameMaterial(sel));
     el.querySelector('.mat-act[data-m="reset"]')?.addEventListener('click', () => this.resetMaterial(sel));
     el.querySelector('.mat-act[data-m="unlink"]')?.addEventListener('click', () => this.unlinkMaterial(sel));
     el.querySelector('.mat-act[data-m="pick"]')?.addEventListener('click', () => this.setMatPick(!this.matPick));
