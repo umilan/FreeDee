@@ -1,6 +1,7 @@
 // Remembers the last loaded model(s), their adjustments and the viewpoint between visits.
 // Model files go to IndexedDB (they can be large); the small state goes to localStorage.
 import { replaySeparate } from './separate.js';
+import { replayMerge } from './merge.js';
 import { registerDecal } from './decal.js';
 import * as THREE from 'three';
 import { duplicateNode } from './duplicate.js';
@@ -150,6 +151,7 @@ export function applyDeletedPaths(entry, paths = []) {
     if (p?.decal != null) { const o = at(p.decal); if (o) { registerDecal(o, p); entry.deleted.push(p); } continue; } // an image plate as a decal
     if (p?.boolApply != null) { if (replayBoolApply(p, at)) entry.deleted.push(p); continue; } // its Apply
     if (p?.cut != null) { if (replayCut(p, at)) entry.deleted.push(p); continue; } // Actions → Cut
+    if (Array.isArray(p?.mrg)) { if (replayMerge(p, at)) entry.deleted.push(p); continue; } // Selection → Merge (merge.js)
     if (p?.sep != null) { if (replaySeparate(p, at)) entry.deleted.push(p); continue; } // Selection → Separate parts (separate.js)
     if (p?.flip != null) { // Material → Flip normals: the mesh's faces turned inside out (on its own copy of the geometry)
       const o = at(p.flip);

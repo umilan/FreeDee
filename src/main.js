@@ -1,6 +1,7 @@
 // FreeDee — app wiring: loading, walking, UI.
 import { phExtraMaps } from './polyhaven.js';
 import { separable, separateBuild, swapIn } from './separate.js';
+import { mergeProblem, mergeBuild } from './merge.js';
 import { setSvgChooser, askSvg } from './svgimport.js';
 import { PaintSave } from './paintsave.js';
 import { TexSave, putTexture } from './texsave.js';
@@ -355,6 +356,7 @@ class App {
       ['objSym', 'symmetry', 'Symmetry — a live mirrored copy of the selection, in a Symmetry group with a Mirror plane you move or turn (the copy follows)'],
       ['objBool', 'boolean', 'Boolean — combine the selected objects (Union, Subtract, Intersect) in a live Boolean group: move or edit them and the result follows; Apply makes it a mesh'],
       ['objCut', 'scissors', 'Cut — cut or crop the selection with a plane, box, sphere or cylinder that you place with the gizmo'],
+      ['objMerge', 'merge', 'Merge — the selected meshes become one mesh that looks the same: every part keeps its materials and textures'],
       ['objSeparate', 'separate', 'Separate parts — a mesh made of pieces that share no point becomes a group of one mesh per piece, each with its own centre'],
       ['objEdit', 'editMesh', 'Edit mesh (Enter) — its points, edges and faces, with its wireframe shown and the rest greyed'],
     ];
@@ -511,6 +513,7 @@ class App {
         break;
       }
       case 'objSeparate': this.separateSelected(); break;
+      case 'objMerge': this.mergeSelected(); break;
       case 'meSeparate': { const m = this.meshEdit; if (!m) break; this.exitMeshEdit(); this.tree.setSelection([m], m); this.separateSelected(); break; } // (the mesh it edits goes: back to objects)
       case 'objCut': if (this.tree.selected) this.boolTool.toggle('cut'); else this.toast('Select objects to cut', '', 1400); break;
       case 'meSym': this.vsel.toggleSym(); break; // on/off: its axis and offset in the panel's Symmetry section
@@ -1574,6 +1577,7 @@ class App {
       if (id === 'meSym') on = !!settings.sculptSym;
       if (id === 'objSeparate') { const o = this.tree?.selected, sel = o ? (this.tree.selection.length ? this.tree.selection : [o]) : []; b.disabled = !!this.meshEdit || !sel.some((x) => separable(x)); }
       if (id === 'meSeparate') b.disabled = !separable(this.meshEdit);
+      if (id === 'objMerge') { const w = this.meshEdit ? 'x' : this.mergeLayers().why; b.disabled = !!w; b.title = w && !this.meshEdit && this.tree.selection.length > 1 ? `Merge — ${w}` : 'Merge — the selected meshes become one mesh that looks the same: every part keeps its materials and textures'; }
       if (id === 'objEdit' || id === 'objSym' || id === 'objCut' || id === 'objBool') { // object actions: on what is selected
         const o = this.tree?.selected, sel = o ? (this.tree.selection.length ? this.tree.selection : [o]) : [];
         const lb = id === 'objBool' && !!o && !!this.liveBool?.groupOf(sel);
@@ -2176,6 +2180,51 @@ class App {
     this.toast(`Separated into ${n} parts${steps.length > 1 ? ` (${steps.length} layers)` : ''}, each with its own centre — ⌘Z undoes`, '', 2200);
   }
 
+  /** The selected layers Merge would take (inside models, none inside another), with why not ('' : it can). */
+  mergeLayers(sel = this.tree.selection) {
+    const layers = this.dupParts(sel);
+    const es = new Set(layers.map((l) => this.models.entryOf(l)));
+    if (es.size > 1) return { layers, why: 'They are in different models — merge layers of one model' };
+    return { layers, why: layers.length ? mergeProblem(layers) : 'Select two or more meshes (⇧-click) to merge' };
+  }
+
+  /**
+   * Selection ⋯ → Merge: the selected layers' meshes become one mesh that looks the same — each part keeps its
+   * materials and textures (merge.js). In the first layer's place, with its name; selected. One ⌘Z; kept with the session.
+   */
+  mergeSelected() {
+    const { layers, why } = this.mergeLayers();
+    if (why) { this.toast(why, '', 2600); return; }
+    const e = this.models.entryOf(layers[0]), par = layers[0].parent, i = par.children.indexOf(layers[0]);
+    const m = mergeBuild(layers, par, layers[0].name);
+    if (!m) { this.toast('Nothing to merge', '', 1400); return; }
+    const look = m.userData.mergedLook; delete m.userData.mergedLook;
+    if (look && JSON.stringify(effectiveLook(par)) !== JSON.stringify(look)) m.userData.look = { ...look }; // (what they showed: kept)
+    const adj = effectiveAdj(layers[0].isMesh ? layers[0] : (() => { let f = null; layers[0].traverse((x) => { if (!f && x.isMesh) f = x; }); return f; })());
+    if (adj && JSON.stringify(effectiveAdj(par)) !== JSON.stringify(adj)) m.userData.matAdj = { ...adj };
+    const op = { mrg: layers.map((l) => this.layerPath(e, l)), at: this.layerPath(e, par), i, name: m.name };
+    const places = layers.map((l) => ({ l, par: l.parent, i: l.parent.children.indexOf(l) }));
+    const prevSel = this.tree.selection.slice();
+    const refresh = (sel) => { applyLooks(e); this.tree.setSelection(sel, sel[0] || null); this.scheduleColliderRebuild(); this.session.saveState(); this.materialsPanel?.invalidate(); this.tree.render(); this.renderSelection(); };
+    const doIt = () => {
+      par.add(m); par.children.splice(par.children.indexOf(m), 1); par.children.splice(i, 0, m);
+      for (const pl of places) pl.par.remove(pl.l);
+      e.deleted.push(op);
+      refresh([m]);
+    };
+    const undoIt = () => {
+      par.remove(m);
+      for (const pl of [...places].sort((a, b) => a.i - b.i)) { pl.par.add(pl.l); pl.par.children.splice(pl.par.children.indexOf(pl.l), 1); pl.par.children.splice(pl.i, 0, pl.l); }
+      const k = e.deleted.lastIndexOf(op); if (k >= 0) e.deleted.splice(k, 1);
+      refresh(prevSel);
+    };
+    doIt();
+    const n = m.geometry.groups.length;
+    const undo = () => { undoIt(); this.toast('Undone: Merge', '', 1000); return () => { doIt(); this.toast('Redone: Merge', '', 1000); return undo; }; };
+    this.pushUndo({ undo });
+    this.toast(`Merged into ${m.name} — ${n} material${n === 1 ? '' : 's'} kept · ⌘Z undoes`, '', 2200);
+  }
+
   /** The Selection section's ⋯ menu: Hide / Show, Isolate, Show all · Duplicate, Group, Ungroup · Delete. */
   showSelMenu(anchor, sel) {
     if (this._selMenu) { this._selMenu.close(); return; }
@@ -2191,6 +2240,7 @@ class App {
       + item('duplicate', 'plus', 'Duplicate', '⌘D', (this.dupParts(sel).length || this.dupModels(sel).length) && !this.meshEdit)
       + item('group', 'group', 'Group', '⌘G', !this.meshEdit && (this.movableLayers(sel).length || this.topItems(sel).length))
       + item('ungroup', 'ungroup', 'Ungroup', '⇧⌘G', !this.meshEdit && sel.some((x) => this.canUngroup(x)))
+      + item('merge', 'merge', 'Merge', '', !this.meshEdit && !this.mergeLayers(sel).why)
       + item('separate', 'separate', 'Separate parts', '', !this.meshEdit && sel.some((x) => separable(x)))
       + '<div class="menu-sep"></div>'
       + item('delete', 'trash', 'Delete', '⌫', sel.some((x) => x.userData.measure) || sel.some((x) => !x.userData.entry && !x.userData.measure), 'danger');
@@ -2216,6 +2266,7 @@ class App {
       else if (id === 'group') this.groupSelected();
       else if (id === 'ungroup') this.ungroupSelected();
       else if (id === 'separate') this.separateSelected();
+      else if (id === 'merge') this.mergeSelected();
       else if (id === 'delete') this.deleteSelected();
     });
     document.addEventListener('pointerdown', away, true);
