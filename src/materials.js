@@ -5,7 +5,7 @@
 // Breakable, Solid: behave.js) — drag rows into one to give their material that behaviour, out to clear it.
 import { lookInfo, effectiveLook, copySource } from './looks.js';
 import { settings, setSetting } from './settings.js';
-import { BEHAVIOURS, behaviourOf, setBehaviour } from './behave.js';
+import { BEHAVIOURS, behaviourOf, detachOf, setBehaviour } from './behave.js';
 import { icon } from './icons.js';
 
 const DRAG = 'application/x-freedee-material';
@@ -158,7 +158,7 @@ export class MaterialsPanel {
       const own = r.key.indexOf('|n:');
       if (own >= 0) name = r.key.slice(own + 3); // a material of its own (unlinked), with its own name
       if (kind !== 'look' && m?.transparent && (m.opacity ?? 1) < 1) sub = [sub, `${Math.round(m.opacity * 100)} %`].filter(Boolean).join(' · ');
-      return { key: r.key, name, meshes: [...r.meshes], swatch, sub, type, behave: behaviourOf(r.meshes) };
+      return { key: r.key, name, meshes: [...r.meshes], swatch, sub, type, behave: behaviourOf(r.meshes), detach: detachOf(r.meshes) === true };
     });
     return this.sortRows(rows);
   }
@@ -235,12 +235,12 @@ export class MaterialsPanel {
     };
     const idx = new Map(this.rows.map((r, i) => [r, i]));
     const folders = BEHAVIOURS.map(([id, name, tip]) => {
-      const inside = this.rows.filter((r) => r.behave === id), open = !this.closed.has(id);
+      const inside = this.rows.filter((r) => (id === 'detachable' ? r.detach : r.behave === id)), open = !this.closed.has(id);
       return `<div class="mat-folder${open ? ' open' : ''}" data-behave="${id}" role="button" aria-expanded="${open}" title="${esc(tip)}\nDrag materials here to give them this behaviour · click: ${open ? 'close' : 'open'}">
         <span class="mat-folder-chev">${icon('chevron')}</span>${icon(open ? 'folderOpen' : 'folder')}<span class="mat-name">${name}</span><span class="mat-sub"></span><span class="mat-count">${inside.length || ''}</span></div>
         ${open ? inside.map((r) => row(r, idx.get(r), id)).join('') : ''}`;
     }).join('');
-    const loose = this.rows.filter((r) => !BEHAVIOURS.some(([id]) => id === r.behave));
+    const loose = this.rows.filter((r) => !r.detach && !BEHAVIOURS.some(([id]) => id === r.behave)); // (a Bendable + Detachable material is in both folders)
     this.list.innerHTML = `${folders}<div class="mat-loose" title="Drag a material here: no behaviour"><span>No behaviour</span></div>${loose.map((r) => row(r, idx.get(r), '')).join('')}`;
   }
 

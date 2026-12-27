@@ -6,7 +6,7 @@ import { WalkPhysics } from './walkphys.js';
 import { Decals } from './decal.js';
 import { openRepair as openRepairPanel } from './repair.js';
 import { LibraryHub } from './libhub.js';
-import { behaviourRowHtml, bindBehaviourRow, behaviourOfMesh } from './behave.js';
+import { behaviourRowHtml, bindBehaviourRow, isDetachable } from './behave.js';
 import { WalkGun } from './gun.js';
 import { installKeyGuard } from './keyguard.js';
 import { makeShaper } from './faceshaper.js';
@@ -3266,7 +3266,7 @@ class App {
   /** What Grab takes: the layer a click picks (a whole chair, not one leg); ⌘: the single part. A whole model
    *  (its file) is too much — then the layer just inside it. */
   grabTarget(obj, deep) {
-    if (obj?.isMesh && behaviourOfMesh(obj) === 'detachable') return obj; // Detachable: just this part, off its group (behave.js)
+    if (isDetachable(obj)) return obj; // Detachable: just this part, off its group (behave.js)
     let t = obj;
     if (!deep) {
       t = this.tree.pickTarget(obj);

@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { settings } from './settings.js';
 import { objectForFace, firstHit } from './physics.js';
 import { runBusy } from './busy.js';
-import { behaviourOfMesh, hasSolid } from './behave.js';
+import { behaviourOfMesh, hasSolid, isDetachable } from './behave.js';
 import { Impacts } from './impacts.js';
 
 const G = 9.81;              // m/s²
@@ -195,7 +195,7 @@ export class WalkPhysics {
     if (settings.grabReach !== false && hit.distance > reach) { app.toast(`Too far to reach — come closer (${reach.toFixed(reach < 10 ? 1 : 0)} m), or turn off Grab only within reach in walk Settings`, '', 2000); return; }
     const pending = (this.held = { b: null, id, pos, dist: hit.distance, point: hit.point.clone(), up: false });
     let b = this.bodies.find((x) => x.obj === obj || isInside(obj, x.obj));
-    if (b && b.obj !== obj && obj.isMesh && behaviourOfMesh(obj) === 'detachable') b = this.detach(obj, b); // a Detachable part of a loose thing: pulled off it
+    if (b && b.obj !== obj && isDetachable(obj)) b = this.detach(obj, b); // a Detachable part of a loose thing: pulled off it
     if (!b && hasSolid(obj)) { this.held = null; app.toast(`${obj.name || 'It'} is Solid — it stays where it is (Material → Behaviour)`, '', 1800); return; }
     if (!b) {
       if (this.bodies.some((x) => isInside(x.obj, obj))) { this.held = null; app.toast('Something inside it is loose already — grab that', '', 1400); return; }
@@ -493,7 +493,7 @@ export class WalkPhysics {
     if (b.breakable.length && dv >= BREAK_AT && sp >= BREAK_AT) this.breakOnLanding(b, was, dv);
     if (dv >= DETACH_AT && sp >= DETACH_AT) { // Detachable parts come off when it lands hard
       const parts = [];
-      b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && !b.detached?.has(m) && behaviourOfMesh(m) === 'detachable') parts.push(m); });
+      b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && !b.detached?.has(m) && isDetachable(m)) parts.push(m); });
       for (const m of parts) {
         const nb = this.detach(m, b);
         const jit = () => (Math.random() - 0.5) * 2;

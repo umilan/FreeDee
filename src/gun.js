@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { settings } from './settings.js';
 import { firstHit, objectForFace } from './physics.js';
-import { behaviourOfMesh } from './behave.js';
+import { behaviourOfMesh, isDetachable } from './behave.js';
 
 const SPEED = 40;         // m/s: a ball leaving the gun
 const RADIUS = 0.025;     // m (× person size)
@@ -168,22 +168,22 @@ export class WalkGun {
     const J = v.clone().multiplyScalar(MASS), s = this.scale;
     const loose = phys.looseOf(m);
     if (loose?.piece) { phys.impulse(loose.piece.rb, J, hit.point); return; }
-    const beh = behaviourOfMesh(m);
+    const beh = behaviourOfMesh(m), det = isDetachable(m);
     if (beh === 'solid') return;
     if (beh === 'breakable' && hit.faceIndex >= 0) {
       if (!(await phys.ready())) return;
       const pieces = phys.impacts.shatter(m, hit.faceIndex, hit.point, SHATTER_R * s);
       if (pieces.length) { phys.addPieces(pieces, v, app.viewer.scene); if (!loose) app.scheduleColliderRebuild?.(); }
-      return;
+      if (!det) return;
     }
     if (beh === 'bendable') {
       const k = Math.min(1, v.length() / SPEED);
       phys.impacts.dent(m, hit.point, v.clone().normalize(), DENT_DEPTH * s * k, DENT_R * s);
-      if (loose) phys.impulse(loose.b.rb, J, hit.point);
-      return;
+      if (!det) { if (loose) phys.impulse(loose.b.rb, J, hit.point); return; }
     }
-    if (beh === 'detachable') { // it comes off whatever it is part of (always, whatever its size)
+    if (det) { // it comes off whatever it is part of (always, whatever its size) — after its dent or broken faces
       if (loose) { const nb = loose.b.obj === m ? loose.b : phys.detach(m, loose.b); phys.impulse(nb.rb, J, hit.point); return; }
+      if (m.geometry?.index?.count === 0) return; // (nothing left of it)
       phys.knock(m, hit.point, J, true);
       return;
     }
