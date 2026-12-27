@@ -73,6 +73,7 @@ import { extrude, bevel, bindMeshTools, MESH_OPS, growOnce } from './meshops.js'
 import { drawCancel } from './draw.js';
 import { PrimPanel } from './primpanel.js';
 import { TextTool } from './text3d.js';
+import { alignSide, flipSel } from './alignside.js';
 import { PrimHandles } from './primhandles.js';
 import { MODES as OSEL_MODES } from './objsel.js';
 const OSEL_ICON = { marquee: 'osel', lasso: 'oselLasso', poly: 'oselPoly', brush: 'oselBrush' };
@@ -4668,6 +4669,8 @@ class App {
         case 'sculptTool': this.meshOpTool('sculpt'); break;
         case 'growSel': case 'shrinkSel': if (this.meshEdit) growOnce(this, a === 'growSel' ? 1 : -1); break;
         case 'simplifyTool': this.setTool(this.tool === 'simplify' ? null : 'simplify'); break;
+        case 'alignTop': case 'alignLeft': case 'alignBottom': case 'alignRight': alignSide(this, a.slice(5).toLowerCase()); break; // Alt+W A S D (align.js)
+        case 'flipH': case 'flipV': flipSel(this, a === 'flipH'); break; // Shift+H / Shift+V
         case 'vselTool': { // Shift+V: select points of the edited mesh (a selected mesh goes into mesh edit first)
           if (this.meshEdit) { this.setTool(this.tool === 'vsel' ? null : 'vsel'); break; }
           const o = this.tree.selected;

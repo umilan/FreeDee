@@ -152,6 +152,17 @@ export class Input extends EventTarget {
         if (!e.repeat) this.emit('action', `panelTab${code.slice(-1)}`);
         return;
       }
+      // Alt+W / A / S / D: align the selection top / left / bottom / right · Shift+H / Shift+V: flip it (like Figma; the 3D view)
+      if (this.orbitView && e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && /^Key[WASD]$/.test(code) && !document.body.classList.contains('walking')) {
+        e.preventDefault();
+        if (!e.repeat) this.emit('action', { KeyW: 'alignTop', KeyA: 'alignLeft', KeyS: 'alignBottom', KeyD: 'alignRight' }[code]);
+        return;
+      }
+      if (this.orbitView && e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && (code === 'KeyH' || (code === 'KeyV' && !document.body.classList.contains('mesh-edit')))) {
+        e.preventDefault();
+        if (!e.repeat) this.emit('action', code === 'KeyH' ? 'flipH' : 'flipV');
+        return;
+      }
       // Shift+M: Measure · Shift+L: polyline lasso · Shift+P: the right panel (M / L / P select with a marquee / lasso / brush)
       if (e.shiftKey && !e.altKey && /^Key[MLP]$/.test(code)) {
         e.preventDefault();
@@ -207,7 +218,7 @@ export class Input extends EventTarget {
         else if (code === 'KeyT' && e.shiftKey && this.orbitView) this.emit('action', 'textTool'); // Shift+T: add 3D text
         else if (map[code] && !(code === 'KeyL' && e.altKey)) this.emit('action', map[code]);
         if (code === 'KeyF' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) this.emit('action', 'walkKey'); // F: walk mode on / off
-        if (code === 'KeyA') this.emit('action', e.shiftKey ? 'isolateKey' : 'fitKey');
+        if (code === 'KeyA' && !e.altKey) this.emit('action', e.shiftKey ? 'isolateKey' : 'fitKey');
         if (code === 'KeyW' && !e.metaKey && !e.ctrlKey && !e.altKey && this.orbitView) this.emit('action', e.shiftKey ? 'gizmoPivotKey' : 'gizmoSpaceKey'); // W: Global ↔ Local · Shift+W: next pivot
         // Alt+L: collapse the selected folder (or the whole tree) · Alt+Shift+L: expand all — like Figma
         if (code === 'KeyL' && e.altKey) { e.preventDefault(); this.emit('action', e.shiftKey ? 'expandLayers' : 'collapseLayers'); }
