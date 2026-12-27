@@ -12,6 +12,7 @@ import opentype from '../vendor/opentype/opentype.module.js';
 import { registerDecal } from './decal.js';
 import { applyLooks } from './looks.js';
 import { setSetting, settings } from './settings.js';
+import { icon } from './icons.js';
 
 const CDN = 'https://cdn.jsdelivr.net/fontsource/fonts';
 const API = 'https://api.fontsource.org/v1/fonts';
@@ -123,14 +124,19 @@ function glyphShapes(cmds) {
   return sp.toShapes(outer > 0); // (solids turn the way the biggest outline turns)
 }
 
-/** The 3D text: extruded letters, bottom centre at 0, back at z = 0. Returns { geometry, box (Box3) }. */
+/**
+ * The 3D text: extruded letters (x: 0 is the alignment's edge — left, centre or right — so it lines up with the pivot).
+ * The bevel goes inward: the letters keep their outline and the whole thickness stays Depth.
+ */
 function solidGeometry(L, p) {
   const shapes = L.glyphs.flatMap((g) => glyphShapes(g.cmds));
   let g;
   if (!shapes.length) g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
   else if (p.depth > 0) {
-    const b = Math.min(p.bevel, p.size * 0.1);
-    g = new THREE.ExtrudeGeometry(shapes, { depth: p.depth, curveSegments: 6, bevelEnabled: b > 0, bevelThickness: b, bevelSize: b * 0.6, bevelSegments: 2 });
+    const b = Math.min(p.bevel, p.depth * 0.45, p.size * 0.04); // (inward: never through the letters, never thicker than half the depth)
+    g = new THREE.ExtrudeGeometry(shapes, b > 0
+      ? { depth: Math.max(1e-5, p.depth - 2 * b), curveSegments: 6, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 3 }
+      : { depth: p.depth, curveSegments: 6, bevelEnabled: false });
   } else g = new THREE.ShapeGeometry(shapes, 6);
   return g;
 }
@@ -255,9 +261,10 @@ export class TextTool {
         m.userData.origMaterial = MATS.get(m); m.material = m.userData.origMaterial;
       }
     }
-    // bottom centre at 0, back at z = 0 (both shapes on the same frame, so switching keeps its place)
-    const s = solidBox(L, p);
-    g.translate(-s.cx, -s.minY, -s.minZ);
+    // x as laid out (the alignment's edge on the pivot), bottom at 0, back at z = 0 — both shapes on the same frame,
+    // so switching to the decal keeps its place
+    g.computeBoundingBox();
+    g.translate(0, L.box.isEmpty() ? 0 : -L.box.min.y, g.boundingBox.isEmpty() ? 0 : -g.boundingBox.min.z);
     g.computeBoundingBox(); g.computeBoundingSphere();
     if (!p.decal) g.computeVertexNormals?.();
     g.userData.textKey = key;
@@ -346,12 +353,12 @@ export class TextTool {
     const weights = [100, 200, 300, 400, 500, 600, 700, 800, 900];
     const wn = { 100: 'Thin', 200: 'Extra light', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'Semibold', 700: 'Bold', 800: 'Extra bold', 900: 'Black' };
     const known = this.fontWeights?.[p.font];
-    const fontOpts = [...new Set([p.font, ...FONTS])].map((id) => `<option value="${id}"${id === p.font ? ' selected' : ''}>${esc(catalogue?.find((f) => f.id === id)?.family || pretty(id))}</option>`).join('');
     const slider = (key, label, min, max, step, unit, title) => `<div class="row txt-row"><label for="txt-${key}" title="${title}">${label}</label>${app.sliderField(`txt-${key}`, { min, max, step, value: p[key], def: TEXT_DEFAULTS[key], unit, attrs: `data-txr="${key}"` })}</div>`;
     return `<div class="divider"></div><div class="section-title" title="3D text: typed here, in a Google font. Every change is one ⌘Z">Text</div>
       <textarea class="txt-input" data-txt="text" rows="${Math.min(6, Math.max(2, p.text.split('\n').length))}" spellcheck="false" aria-label="Text" title="The text — Enter: a new line">${esc(p.text)}</textarea>
-      <div class="row txt-row"><label for="txt-font" title="Google fonts (Fontsource). Pick one, or type the name of any Google font">Font</label>
-        <span class="txt-font"><input id="txt-font" list="txt-fonts" value="${esc(catalogue?.find((f) => f.id === p.font)?.family || pretty(p.font))}" data-txt="font" spellcheck="false" autocomplete="off" aria-label="Font"><datalist id="txt-fonts">${fontOpts}</datalist></span></div>
+      <div class="row txt-row"><label title="Google fonts (Fontsource): click to pick one — type to search all of them">Font</label>
+        <span class="txt-font"><button type="button" class="txt-font-btn" data-txt-font aria-haspopup="listbox" aria-expanded="false" title="Pick a Google font">${esc(catalogue?.find((f) => f.id === p.font)?.family || pretty(p.font))}${icon('chevron')}</button></span></div>
+      <div class="txt-font-pop" data-txt-font-pop hidden><input type="search" class="txt-font-search" placeholder="Search Google fonts…" spellcheck="false" autocomplete="off" aria-label="Search fonts"><div class="txt-font-list" role="listbox" aria-label="Fonts"></div></div>
       <div class="row txt-row"><label for="txt-weight" title="How heavy the letters are — the weights this font has">Weight</label>
         <span class="txt-weight"><select id="txt-weight" data-txt="weight">${weights.filter((w) => !known || known.includes(w)).map((w) => `<option value="${w}"${w === p.weight ? ' selected' : ''} title="${w}">${wn[w]}</option>`).join('')}</select>
         <button type="button" class="icon-btn txt-italic${p.italic ? ' active' : ''}" data-txt-italic aria-pressed="${p.italic}" title="Italic (when the font has it)"><i>I</i></button></span></div>
@@ -380,25 +387,50 @@ export class TextTool {
         if (first && /^(Text|3D text example)( \d+)?$/.test(m.name)) { m.name = first; const op = ADD_OPS.get(m); if (op) op.name = first; app.session.saveState(); app.tree.render(); } // (named after what it says, until renamed)
       });
     }
-    const font = el.querySelector('[data-txt=font]');
-    if (font) {
-      fontCatalogue().then((list) => { // every Google font, for the list as you type
-        const dl = el.querySelector('#txt-fonts');
-        if (!dl || dl.dataset.full) return;
-        dl.dataset.full = '1';
-        const first = new Set([cur().font, ...FONTS]);
-        dl.innerHTML = [...[...first].map((id) => list.find((f) => f.id === id)).filter(Boolean), ...list.filter((f) => !first.has(f.id))].map((f) => `<option value="${f.family}">${f.category || ''}</option>`).join('');
+    const fbtn = el.querySelector('[data-txt-font]'), pop = el.querySelector('[data-txt-font-pop]');
+    if (fbtn && pop) {
+      const search = pop.querySelector('input'), listEl = pop.querySelector('.txt-font-list');
+      let all = null, shown = [], hi = 0;
+      const pick = (f) => {
+        if (!f) return;
+        (this.fontWeights ||= {})[f.id] = f.weights;
+        close();
+        if (f.id !== cur().font) this.set(m, { ...cur(), font: f.id }, 'Font');
+      };
+      const draw = () => {
+        const q = search.value.trim().toLowerCase();
+        const fav = new Set(FONTS), list = all || FONTS.map((id) => ({ id, family: pretty(id), weights: [400, 700], category: '' }));
+        const hits = q ? list.filter((f) => f.family.toLowerCase().includes(q)).sort((a, b) => (b.family.toLowerCase().startsWith(q) - a.family.toLowerCase().startsWith(q)) || (fav.has(b.id) - fav.has(a.id)))
+          : [...FONTS.map((id) => list.find((f) => f.id === id)).filter(Boolean), ...list.filter((f) => !fav.has(f.id))];
+        shown = hits.slice(0, 300); hi = Math.min(hi, Math.max(0, shown.length - 1));
+        const now = cur().font;
+        listEl.innerHTML = shown.length ? shown.map((f, k) => `<button type="button" role="option" class="txt-font-item${k === hi ? ' hi' : ''}${f.id === now ? ' on' : ''}" data-k="${k}" aria-selected="${f.id === now}"><span>${f.family.replace(/</g, '&lt;')}</span><span class="muted">${f.category || ''}</span></button>`).join('')
+          + (hits.length > shown.length ? `<div class="muted txt-font-more">${hits.length - shown.length} more — type to narrow</div>` : '')
+          : `<div class="muted txt-font-more">${all ? 'No Google font matches' : 'Loading the font list…'}</div>`;
+        if (!q && !all) listEl.insertAdjacentHTML('beforeend', '<div class="muted txt-font-more">Loading all Google fonts…</div>');
+      };
+      const outside = (e) => { if (!pop.contains(e.target) && !fbtn.contains(e.target)) close(); };
+      const close = () => { pop.hidden = true; fbtn.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', outside, true); };
+      const open = () => {
+        pop.hidden = false; fbtn.setAttribute('aria-expanded', 'true'); search.value = ''; hi = 0; draw();
+        listEl.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+        search.focus();
+        document.addEventListener('pointerdown', outside, true);
+        fontCatalogue().then((list) => { all = list; if (!pop.hidden) draw(); });
+      };
+      fbtn.onclick = () => (pop.hidden ? open() : close());
+      search.addEventListener('input', () => { hi = 0; draw(); listEl.scrollTop = 0; });
+      search.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') { close(); fbtn.focus(); }
+        else if (e.key === 'Enter') { e.preventDefault(); pick(shown[hi]); }
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault(); hi = Math.max(0, Math.min(shown.length - 1, hi + (e.key === 'ArrowDown' ? 1 : -1)));
+          listEl.querySelectorAll('.txt-font-item').forEach((b) => b.classList.toggle('hi', +b.dataset.k === hi));
+          listEl.querySelector('.hi')?.scrollIntoView({ block: 'nearest' });
+        }
       });
-      font.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') font.blur(); });
-      font.addEventListener('change', async () => {
-        const v = font.value.trim();
-        if (!v) return;
-        const list = await fontCatalogue();
-        const f = list.find((x) => x.family.toLowerCase() === v.toLowerCase() || x.id === v.toLowerCase().replace(/\s+/g, '-'));
-        const id = f ? f.id : v.toLowerCase().replace(/\s+/g, '-');
-        if (f) (this.fontWeights ||= {})[id] = f.weights;
-        this.set(m, { ...cur(), font: id }, 'Font');
-      });
+      listEl.addEventListener('click', (e) => { const b = e.target.closest('.txt-font-item'); if (b) pick(shown[+b.dataset.k]); });
       fontInfo(cur().font).then((f) => { if (f && !(this.fontWeights ||= {})[f.id]) { this.fontWeights[f.id] = f.weights; app.renderSelection(); } });
     }
     el.querySelector('[data-txt=weight]')?.addEventListener('change', (e) => this.set(m, { ...cur(), weight: +e.target.value }, 'Weight'));
@@ -413,10 +445,4 @@ export class TextTool {
     const dc = el.querySelector('[data-txt-decal]');
     if (dc) dc.onchange = () => this.set(m, { ...cur(), decal: dc.checked }, dc.checked ? 'As decal' : 'As decal off');
   }
-}
-
-/** The 3D text's box (also used for the decal plate, so both sit the same): x centre, bottom, back. */
-function solidBox(L, p) {
-  const b = L.box, bev = p.decal ? 0 : Math.min(p.bevel, p.size * 0.1);
-  return { cx: (b.min.x + b.max.x) / 2, minY: b.isEmpty() ? 0 : b.min.y - bev * 0.6, minZ: p.decal || !(p.depth > 0) ? 0 : -bev };
 }

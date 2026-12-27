@@ -1136,14 +1136,14 @@ export class Gizmo {
       ${v.points ? '' : v.multi ? '<div class="xf-hint">Rotate and scale several layers with the gizmo</div>' : `
       ${row('rot', 'Rotation', v.rot, '°', local ? 'Rotation in its parent (degrees, XYZ order)' : 'Rotation in the scene (degrees, XYZ order)')}
       ${row('scale', 'Scale', v.scale, '×', 'Scale factor of the layer (1 = as in the file)')}`}
-      ${v.points ? '' : this.sizeRow(v, local, !!shape)}${shape}`;
+      ${v.points ? '' : this.sizeRow(v, local)}${shape}`;
   }
 
   /** Transform → Size: the real size of the selection along the axes (Global: the scene's, Local: its own). */
   sizeRow(v, local, unitsOnly = false) {
     const u = sizeUnit(), lock = !!settings.sizeLock;
     const title = `${v.multi ? 'Size of the selection' : 'Size of the layer'} along the ${local ? 'layer\'s own' : 'scene\'s'} axes — type a size to scale it (a number is in ${u}; 120cm, 1.2m, 45" work too). ↑ / ↓: 1 ${u}, Shift ×10`;
-    const field = (ax) => `<label class="xf-field xf-size" title="${title}"><span class="xf-ax ax-${NM[ax].toLowerCase()}" data-k="size" data-a="${ax}" title="Drag to change ${NM[ax]}">${NM[ax]}</span><input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-k="size" data-a="${ax}" value="${fmtSize(v.size[ax])}" aria-label="Size ${NM[ax]} in ${u}"></label>`;
+    const field = (ax) => `<label class="xf-field xf-size" title="${title}"><span class="xf-ax ax-${NM[ax].toLowerCase()}" data-k="size" data-a="${ax}" title="Drag to change ${NM[ax]}">${NM[ax]}</span><input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" data-k="size" data-a="${ax}" value="${fmtSize(v.size[ax])}" aria-label="Size ${NM[ax]} in ${u}"${v.size[ax] > 1e-9 ? '' : ' disabled title="Flat along this axis: no size to change"'}></label>`;
     return `${unitsOnly ? '' : `<div class="xf-row"><span class="xf-label" title="${title}">Size <span class="xf-unit">${u}</span></span><div class="xf-fields">${SHOW.map(field).join('')}</div>
       <button type="button" class="icon-btn xf-reset xf-lock${lock ? ' active' : ''}" data-size-lock aria-pressed="${lock}" title="${lock ? 'Proportions locked: one size changes the others with it — click to unlock' : 'Lock proportions: one size changes the others with it'}">${icon(lock ? 'lock' : 'unlock')}</button></div>`}
       <div class="xf-row"><span class="xf-label" title="Units for lengths in the whole app: sizes, positions, dimension lines, readouts (also in Settings → Display)">Units</span>

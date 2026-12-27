@@ -2339,3 +2339,20 @@ body.decal-pick #viewport canvas { cursor: copy !important; }
 .txt-italic.active { background: var(--accent); color: #fff; }
 .txt-tip, .txt-note:empty { margin: 4px 0 0; }
 .txt-note:empty { display: none; }
+/* Text → Font: a button, and under it the searchable list of Google fonts */
+.txt-font-btn { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex: 1; min-width: 0; max-width: 160px; height: 24px; padding: 0 4px 0 8px;
+  font-size: 12px; color: var(--text); background: rgba(255,255,255,0.06); border: var(--border); border-radius: 4px; cursor: pointer; text-align: left; }
+.txt-font-btn:hover { border-color: rgba(255,255,255,0.24); }
+.txt-font-btn[aria-expanded="true"] { border-color: var(--accent); }
+.txt-font-btn svg { width: 14px; height: 14px; flex: none; transform: rotate(90deg); color: var(--text-dim); }
+.txt-font-pop { margin: 0 0 8px; padding: 8px; border: var(--border); border-radius: 8px; background: rgba(0,0,0,0.25); }
+.txt-font-search { width: 100%; box-sizing: border-box; height: 28px; padding: 0 8px; font-size: 12px; color: var(--text);
+  background: rgba(255,255,255,0.06); border: var(--border); border-radius: 4px; }
+.txt-font-search:focus { outline: none; border-color: var(--accent); }
+.txt-font-list { max-height: 240px; overflow-y: auto; margin-top: 8px; display: flex; flex-direction: column; }
+.txt-font-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; height: 28px; padding: 0 8px; flex: none;
+  font-size: 12px; color: var(--text); background: none; border: 0; border-radius: 4px; cursor: pointer; text-align: left; }
+.txt-font-item .muted { font-size: 11px; }
+.txt-font-item:hover, .txt-font-item.hi { background: rgba(255,255,255,0.08); }
+.txt-font-item.on { color: var(--accent); }
+.txt-font-more { padding: 6px 8px; font-size: 11px; }
