@@ -1719,6 +1719,7 @@ class App {
     rows.push('<div class="divider"></div><div class="section-title">Performance</div>');
     rows.push(check('playAnimations', 'Play animations'));
     rows.push(check('showFps', '<span title="fps · draw calls · triangles · resolution (pixel ratio) · loose bodies and pieces · physics time per frame">Show FPS and performance</span>'));
+    rows.push(select('maxFps', '<span title="The view draws at most this many frames a second — less heat and battery; 30 is smooth for walking around a model">Max frame rate</span>', [[24, '24 fps'], [30, '30 fps'], [60, '60 fps'], [120, '120 fps'], [0, 'No limit']]));
     rows.push(check('adaptiveRes', '<span title="When frames get slow (under 45 fps), the view draws at a lower resolution — down to half the screen\'s — and goes back up when they are quick again">Adaptive resolution</span>'));
     rows.push('<div class="divider"></div><div class="section-title">Selection &amp; hover</div>');
     rows.push(slider('outlineWidth', 'Outline of the selection / hover', 1, 12, 1, 'px'));
@@ -1795,7 +1796,7 @@ class App {
       const key = inp.dataset.key;
       inp.addEventListener('input', async () => {
         let v = inp.type === 'checkbox' ? inp.checked : inp.value;
-        if (inp.dataset.num !== undefined || key === 'maxPoints') v = +v;
+        if (inp.dataset.num !== undefined || key === 'maxPoints' || key === 'maxFps') v = +v;
         if (key === 'gyro' && v) {
           try { await this.input.enableGyro(); } catch (err) { this.toast(err.message, 'warn'); inp.checked = false; return; }
         }

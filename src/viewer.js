@@ -372,6 +372,14 @@ export class Viewer {
   }
 
   tick() {
+    // Settings → View → Max frame rate: frames between are skipped whole (the next one's dt covers them)
+    const cap = +settings.maxFps || 0, now = performance.now();
+    if (cap > 0) {
+      const gap = 1000 / cap;
+      if (now - (this.lastTick || 0) < gap - 2) return; // (2 ms: a display frame's jitter)
+      const over = now - (this.lastTick || 0) - gap; // (late by this much: the next one comes that much sooner — keeps the beat)
+      this.lastTick = now - (over > 0 && over < gap ? over : 0);
+    } else this.lastTick = now;
     this.timer.update();
     const dt = Math.min(this.timer.getDelta(), 0.1);
     for (const fn of this.updaters) fn(dt);

@@ -162,6 +162,7 @@ export const DEFAULTS = {
   aoOnly: false,         // show only the occlusion (grey image), to tune it
   smoothMove: true,      // ease into and out of walking instead of starting / stopping instantly
   showFps: false,
+  maxFps: 30,          // fps: the view draws at most this often (0: no limit); frames between are skipped whole (viewer.js)
   adaptiveRes: true,   // lower the pixel ratio when frames get slow, back up when quick (perf.js)
   pointSize: 1.0,        // multiplier on the auto-estimated point size
   maxPoints: isTouch ? 3_000_000 : 10_000_000,

@@ -1,4 +1,5 @@
 // Performance: adaptive resolution and the readout next to the FPS counter.
+// - Under Max frame rate (below 60), slow / quick are measured against the cap (30 fps: under 22.5 is slow).
 // - Adaptive resolution (Settings → View → Model → Adaptive resolution, on by default): when frames get slow
 //   (under ~45 fps for 2 s), the view draws at a lower pixel ratio (−0.25 a step, down to half the screen's, at
 //   least 1); when they are quick again (55+ fps for 4 s) it steps back up to the screen's (at most 2). The
@@ -43,7 +44,8 @@ export class Perf {
     this.frames = 0; this.t = 0; this.t0 = now; this.idled = false;
     if (idled) { this.slow = this.quick = 0; return; }
     if (settings.adaptiveRes === false || document.hidden) { if (this.ratio !== this.max && settings.adaptiveRes === false) this.setRatio(this.max); this.slow = this.quick = 0; return; }
-    if (fps < LOW_FPS) { this.slow++; this.quick = 0; } else if (fps >= HIGH_FPS) { this.quick++; this.slow = 0; } else { this.slow = this.quick = 0; }
+    const cap = +settings.maxFps || 0, k = cap > 0 && cap < 60 ? cap / 60 : 1; // (under a frame rate cap: slow / quick against the cap)
+    if (fps < LOW_FPS * k) { this.slow++; this.quick = 0; } else if (fps >= HIGH_FPS * k) { this.quick++; this.slow = 0; } else { this.slow = this.quick = 0; }
     if (this.slow >= DOWN_AFTER && this.ratio > this.min) { this.setRatio(Math.max(this.min, this.ratio - STEP)); this.slow = 0; }
     if (this.quick >= UP_AFTER && this.ratio < this.max) { this.setRatio(Math.min(this.max, this.ratio + STEP)); this.quick = 0; }
   }
