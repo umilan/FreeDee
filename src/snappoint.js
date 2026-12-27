@@ -25,12 +25,13 @@ export class PointSnap {
   /** A hit moved onto the nearest corner of its face (within SNAP_PX of `pos`, or of the hit itself): { ...hit, point, snapped: true }, else the hit. */
   apply(hit, pos) {
     const col = this.app.collider;
-    if (!hit || !hit.face || !col) return hit;
+    if (!hit || !(hit.face || hit.corners) || !col) return hit;
     const pa = col.geometry.attributes.position, at = pos || this.screen(hit.point);
     if (!at) return hit;
     let best = null, bd = SNAP_PX;
-    for (const [i, k] of [hit.face.a, hit.face.b, hit.face.c].entries()) {
-      const w = this._v[i].fromBufferAttribute(pa, k).applyMatrix4(col.matrixWorld), s = this.screen(w);
+    // (a part that collides as its box: pick() gives its own triangle's corners)
+    for (const [i, k] of (hit.corners || [hit.face.a, hit.face.b, hit.face.c]).entries()) {
+      const w = hit.corners ? k : this._v[i].fromBufferAttribute(pa, k).applyMatrix4(col.matrixWorld), s = this.screen(w);
       if (!s) continue;
       const d = Math.hypot(s.x - at.x, s.y - at.y);
       if (d < bd) { bd = d; best = w.clone(); }

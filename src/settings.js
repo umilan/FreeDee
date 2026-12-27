@@ -28,6 +28,7 @@ export const DEFAULTS = {
   gyro: false,
   collisions: true,
   groundPlane: true,
+  collisionBudget: 400000, // triangles: in bigger scenes small dense parts (≤ 3 m) collide as their boxes, so collision builds fast (0: always exact)
   walkDensity: 500,    // kg/m³ — what everything weighs for walk mode's Grab (one material for all, about wood)
   gravity: 50,         // m/s² — a bit stronger than Earth (9.81) feels snappier in games
   doubleSided: true,

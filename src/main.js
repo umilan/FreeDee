@@ -3200,7 +3200,9 @@ class App {
     }
     const t0 = performance.now();
     this.collider?.geometry.dispose();
-    this.collider = buildCollider(content, this.groundGeoms);
+    this.collider = buildCollider(content, this.groundGeoms, undefined, { budget: settings.collisionBudget ?? 400_000, scale: this.personScale });
+    const nb = this.collider?.userData.boxed?.size || 0;
+    if (nb) console.info(`FreeDee: ${nb} small dense parts collide as boxes (Settings key collisionBudget)`);
     if (this.collider?.userData.truncated) this.toast('Model is very large: collision covers only part of it', 'warn');
     console.info(`FreeDee: collider ${this.collider?.userData.triangles || 0} tris in ${(performance.now() - t0).toFixed(0)} ms`);
   }
@@ -3231,10 +3233,15 @@ class App {
   /** What Grab takes: the layer a click picks (a whole chair, not one leg); ⌘: the single part. A whole model
    *  (its file) is too much — then the layer just inside it. */
   grabTarget(obj, deep) {
-    if (deep) return obj;
-    let t = this.tree.pickTarget(obj);
-    const e = this.models.entryOf(obj);
-    if (e && (t === e.wrapper || t === e.orient || t === e.inner)) { t = obj; while (t.parent && t.parent !== e.inner) t = t.parent; }
+    let t = obj;
+    if (!deep) {
+      t = this.tree.pickTarget(obj);
+      const e = this.models.entryOf(obj);
+      if (e && (t === e.wrapper || t === e.orient || t === e.inner)) { t = obj; while (t.parent && t.parent !== e.inner) t = t.parent; }
+    }
+    // the floor you stand on is in it: the biggest layer that has the part you aim at but not your floor
+    const under = this.walkPhys.underPlayer(), has = (a, b) => { for (let o = a; o; o = o.parent) if (o === b) return true; return false; };
+    if (under && has(under, t) && !has(under, obj)) { let c = obj; while (c !== t && c.parent && !has(under, c.parent)) c = c.parent; t = c; }
     return t;
   }
 
@@ -5035,13 +5042,29 @@ class App {
     if (this.collider) {
       const bt = this.collider.geometry.boundsTree;
       const loose = this.walkPhys.skip.size ? this.walkPhys.skip : null; // (walk mode's Grab: they are elsewhere now)
-      const hits = skipLocked || loose ? bt.raycast(rc.ray, THREE.DoubleSide).sort((a, b) => a.distance - b.distance) : [bt.raycastFirst(rc.ray, THREE.DoubleSide)];
+      const boxed = this.collider.userData.boxed?.size ? this.collider.userData.boxed : null; // (small parts collide as boxes: hit their real triangles)
+      const hits = skipLocked || loose || boxed ? bt.raycast(rc.ray, THREE.DoubleSide).sort((a, b) => a.distance - b.distance) : [bt.raycastFirst(rc.ray, THREE.DoubleSide)];
+      let bestD = Infinity;
+      const tried = new Set();
       for (const hit of hits) {
         if (!hit) continue;
+        if (hit.distance >= bestD) break;
         const obj = objectForFace(this.collider, hit.faceIndex);
         if (loose && loose.has(obj)) continue;
         if (obj && skipLocked && isLocked(obj)) continue;
-        if (obj) best = { point: hit.point.clone(), object: obj, distance: hit.distance, normal: hit.face?.normal?.clone(), face: hit.face }; // (face: its corners in the collider — Shift snaps to them, snappoint.js)
+        if (obj && boxed && boxed.has(obj)) { // its box was hit: the part itself, if the ray meets it (nearer things may still come)
+          if (tried.has(obj)) continue;
+          tried.add(obj);
+          const ex = rc.intersectObject(obj, false).find((x) => x.face);
+          if (ex && ex.distance < bestD) {
+            const P = obj.geometry.attributes.position, f = ex.face;
+            const corners = [f.a, f.b, f.c].map((k) => new THREE.Vector3().fromBufferAttribute(P, k).applyMatrix4(obj.matrixWorld));
+            best = { point: ex.point.clone(), object: obj, distance: ex.distance, normal: f.normal.clone().transformDirection(obj.matrixWorld), corners };
+            bestD = ex.distance;
+          }
+          continue;
+        }
+        if (obj) { best = { point: hit.point.clone(), object: obj, distance: hit.distance, normal: hit.face?.normal?.clone(), face: hit.face }; bestD = hit.distance; } // (face: its corners in the collider — Shift snaps to them, snappoint.js)
         break;
       }
     }

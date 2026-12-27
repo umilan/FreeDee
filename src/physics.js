@@ -9,7 +9,7 @@ const _m = new THREE.Matrix4();
  * Build one merged, world-space triangle soup from visible meshes plus extra ground meshes for point clouds.
  * Keeps vertex ranges so a hit can be traced back to its source object.
  */
-export function buildCollider(root, extraGeoms = [], maxTris = 12_000_000) {
+export function buildCollider(root, extraGeoms = [], maxTris = 12_000_000, opts = {}) {
   root.updateMatrixWorld(true);
   const parts = [];
   let vCount = 0, iCount = 0;
@@ -20,19 +20,26 @@ export function buildCollider(root, extraGeoms = [], maxTris = 12_000_000) {
     vCount += pos.count; iCount += tris * 3;
     return true;
   };
-  let truncated = false;
+  const meshes = [];
   root.traverseVisible((o) => {
-    if (truncated || !o.isMesh || o.userData.noCollide || o.userData.boolHidden) return; // (an object of a live Boolean: its result stands in)
-    const g = o.geometry;
-    const pos = g?.attributes?.position;
-    if (!pos || pos.count < 3) return;
-    if (o.isInstancedMesh) {
-      for (let k = 0; k < o.count; k++) {
-        o.getMatrixAt(k, _m);
-        if (!addPart(o, pos, g.index, new THREE.Matrix4().multiplyMatrices(o.matrixWorld, _m))) { truncated = true; return; }
-      }
-    } else if (!addPart(o, pos, g.index, o.matrixWorld)) truncated = true;
+    if (!o.isMesh || o.userData.noCollide || o.userData.boolHidden) return; // (an object of a live Boolean: its result stands in)
+    const pos = o.geometry?.attributes?.position;
+    if (pos && pos.count >= 3) meshes.push(o);
   });
+  const boxed = boxedParts(meshes, opts.budget ?? 400_000, opts.scale || 1);
+  let truncated = false;
+  for (const o of meshes) {
+    const g = o.geometry;
+    let pos = g.attributes.position, index = g.index;
+    if (boxed.has(o)) [pos, index] = boxOf(g); // a small dense part: its box
+    if (o.isInstancedMesh) {
+      for (let k = 0; k < o.count && !truncated; k++) {
+        o.getMatrixAt(k, _m);
+        if (!addPart(o, pos, index, new THREE.Matrix4().multiplyMatrices(o.matrixWorld, _m))) truncated = true;
+      }
+    } else if (!addPart(o, pos, index, o.matrixWorld)) truncated = true;
+    if (truncated) break;
+  }
   for (const g of extraGeoms) addPart(null, g.attributes.position, g.index, new THREE.Matrix4());
   if (!iCount) return null;
 
@@ -55,8 +62,47 @@ export function buildCollider(root, extraGeoms = [], maxTris = 12_000_000) {
   const collider = new THREE.Mesh(geom);
   collider.userData.parts = parts.map((p) => ({ object: p.object, vStart: p.vStart }));
   collider.userData.truncated = truncated;
+  collider.userData.boxed = boxed; // (pick() looks at their real triangles)
   collider.userData.triangles = ip / 3;
   return collider;
+}
+
+/**
+ * Simplified collision for big scenes: over `budget` triangles, small dense parts (bolts, handles, details — at most
+ * 3 m × person size across) collide as their boxes, the densest for their size first, until the rest fits the
+ * budget. Floors, walls and terrains (big) stay exact. Returns the Set of meshes to box (empty: all exact).
+ */
+function boxedParts(meshes, budget, scale) {
+  const out = new Set();
+  if (!budget) return out;
+  const tris = (o) => ((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3) * (o.isInstancedMesh ? o.count : 1);
+  let total = 0;
+  for (const o of meshes) total += tris(o);
+  if (total <= budget) return out;
+  const b = new THREE.Box3(), cands = [];
+  for (const o of meshes) {
+    const n = tris(o);
+    if (n <= 24) continue;
+    const g = o.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const d = b.copy(g.boundingBox).applyMatrix4(o.matrixWorld).getSize(_v).length();
+    if (d <= 3 * scale) cands.push([o, n, n / Math.max(d, 0.01)]);
+  }
+  cands.sort((x, y) => y[2] - x[2]);
+  for (const [o, n] of cands) {
+    if (total <= budget) break;
+    out.add(o); total -= n - 12 * (o.isInstancedMesh ? o.count : 1);
+  }
+  return out;
+}
+
+const BOX_INDEX = new THREE.BufferAttribute(new Uint16Array([0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3]), 1);
+/** A geometry's box as 8 corners + 12 triangles (in its own space): [position, index]. */
+function boxOf(g) {
+  if (!g.boundingBox) g.computeBoundingBox();
+  const { min: a, max: c } = g.boundingBox, p = [];
+  for (let i = 0; i < 8; i++) p.push(i & 4 ? c.x : a.x, i & 2 ? c.y : a.y, i & 1 ? c.z : a.z);
+  return [new THREE.BufferAttribute(new Float32Array(p), 3), BOX_INDEX];
 }
 
 /** Map a hit's face back to the source object. */
