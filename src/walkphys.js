@@ -19,6 +19,7 @@ import { behaviourOfMesh, hasSolid, isDetachable } from './behave.js';
 import { Impacts } from './impacts.js';
 import { Islands } from './islands.js';
 import { PieceBatches } from './piecebatch.js';
+import { calmOn, calmWorld, calmBefore, calmAfter } from './calmphys.js';
 import { piecesAtOnce, piecesTouch, piecesCcd, stepHz, solverPasses, touchEvery, hullPoints } from './physquality.js';
 
 const G = 9.81;              // m/s²
@@ -48,6 +49,7 @@ const HIT_BEND_AT = 2;
 const UNIT_GROW = 2.5;        // a Detachable part takes its group along when the group is at most this × its size        // m/s: a loose thing that stops faster than this dents the Bendable things it hit
 const HIT_DENT_MIN = 0.07, HIT_DENT_MAX = 0.4, HIT_R_MIN = 0.22, HIT_R_MAX = 1.2; // m (× person size): a thing's dent — always more than a Gun ball's (0.05 deep, 0.16 wide)
 const HIT_DETACH_AT = 1.5;    // m/s: a loose thing that stops faster than this knocks off the Detachable parts it hit
+const CHAIN = 2;              // Calm physics: things this many knocks away from you (a part knocked off by a part you knocked off) hit nothing more loose
 const DETACH_AT = 3;         // m/s: Detachable parts come off a thing that stops faster than this
 const BREAK_AT = 3;          // m/s: a Breakable thing that stops faster than this shatters where it hit (all of it from 3 × this: a fall of ~4 m)
 const _ray = new THREE.Ray(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _sc = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
@@ -134,6 +136,7 @@ export class WalkPhysics {
     b.bendable = null; // (what it has changed)
     const nb = this.loosen(m);
     if (!nb) return b;
+    nb.gen = (b.gen || 0) + 1;
     const c = nb.rb.translation(), v = rb.linvel(), w = rb.angvel();
     const d = new THREE.Vector3(c.x - t.x, c.y - t.y, c.z - t.z), sv = new THREE.Vector3(w.x, w.y, w.z).cross(d); // (its speed there: v + ω × r)
     nb.rb.setLinvel({ x: v.x + sv.x, y: v.y + sv.y, z: v.z + sv.z }, true);
@@ -146,7 +149,7 @@ export class WalkPhysics {
    * The Gun hit obj (an ordinary thing, not loose yet) at point p with impulse J: it comes loose and flies — unless
    * it is too big, Solid, has loose things inside, or you stand on it.
    */
-  async knock(obj, p, J, force = false) {
+  async knock(obj, p, J, force = false, gen = 0) {
     const app = this.app;
     if (!obj || hasSolid(obj) || this.bodies.some((x) => isInside(x.obj, obj) || isInside(obj, x.obj))) return false;
     const size = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
@@ -157,6 +160,7 @@ export class WalkPhysics {
     if (this.bodies.some((x) => isInside(obj, x.obj))) return false; // (loosened meanwhile)
     const b = this.loosen(obj);
     if (!b) return false;
+    b.gen = gen;
     this.impulse(b.rb, typeof J === 'function' ? J(b) : J, p); // (J(b): by what it weighs)
     return true;
   }
@@ -319,10 +323,10 @@ export class WalkPhysics {
   }
 
   /** Knock Detachable part m off where it is (a hit from a loose thing or from you): at p, velocity v (m/s) given to it. */
-  detachHit(m, p, v) {
+  detachHit(m, p, v, gen = 0) { // (gen: how many knocks away from you — Calm physics stops the chain)
     m = this.unit(m); // (with its group)
     (this.knocking ||= new Set()).add(m);
-    this.knock(m, p, (b) => v.clone().multiplyScalar(b.mass), true).finally(() => this.knocking.delete(m));
+    this.knock(m, p, (b) => v.clone().multiplyScalar(b.mass), true, gen).finally(() => this.knocking.delete(m));
   }
 
   /**
@@ -343,7 +347,7 @@ export class WalkPhysics {
       let hit = null;
       for (const d of dirs) { if (!d.lengthSq()) continue; hit = new THREE.Raycaster(c, d, 0, reach).intersectObject(m, false)[0]; if (hit) break; }
       if (!hit) { const both = mb.clone().intersect(box); if (both.isEmpty()) continue; hit = { point: both.getCenter(new THREE.Vector3()) }; }
-      this.detachHit(m, hit.point, v);
+      this.detachHit(m, hit.point, v, (b.gen || 0) + 1);
     }
   }
 
@@ -503,6 +507,7 @@ export class WalkPhysics {
       start: [obj.position.clone(), obj.quaternion.clone(), obj.scale.clone()],
       offset: new THREE.Matrix4().makeTranslation(-c0.x, -c0.y, -c0.z).multiply(obj.matrixWorld),
     };
+    b.born = performance.now(); // (Calm physics: a soft start)
     this.bodies.push(b);
     this.staticKey = null; // copy the floor around it (without it)
     this.updateStatic();
@@ -687,7 +692,14 @@ export class WalkPhysics {
     const hz = stepHz(), n = Math.max(1, Math.ceil(dt * hz - 0.01)); // (Physics quality: 30 · 60 · 120 steps a second)
     if (w.integrationParameters && w.integrationParameters.numSolverIterations !== solverPasses()) w.integrationParameters.numSolverIterations = solverPasses();
     w.timestep = dt / n;
-    for (let i = 0; i < n; i++) { this.carry(dt / n); w.step(); }
+    const calm = calmOn(), ps = this.app.personScale || 1; // (Calm physics: calmphys.js)
+    calmWorld(w);
+    for (let i = 0; i < n; i++) {
+      this.carry(dt / n);
+      const snap = calm ? calmBefore([...this.bodies.map((b) => [b.rb, b.born]), ...this.pieces.map((pc) => [pc.rb, pc.born])], this.held?.b?.rb) : null;
+      w.step();
+      if (snap) calmAfter(snap, dt / n, ps);
+    }
     this.crush(dt); // heavy things on Breakable ones
     const gy = this.app.physGroundY?.() ?? this.app.groundY;
     for (const b of this.bodies) {
@@ -757,6 +769,7 @@ export class WalkPhysics {
       b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && !(b.detached && [...b.detached].some((x) => isInside(m, x)))) { const k = behaviourOfMesh(m); if (k === 'bendable') b.bendable.push(m); if (k === 'breakable') b.breakable.push(m); } });
     }
     if (b.breakable.length && dv >= BREAK_AT && sp >= BREAK_AT) this.breakOnLanding(b, was, dv);
+    if (calmOn() && (b.gen || 0) >= CHAIN) return; // (Calm physics: knocked loose by something knocked loose — it knocks nothing more off)
     if (dv >= HIT_DETACH_AT && sp >= HIT_DETACH_AT) this.hitDetachables(b, was, dv); // what it fell on / ran into
     if (dv >= HIT_BEND_AT && sp >= HIT_BEND_AT) this.hitBendables(b, was, dv);
     if (dv >= HIT_BREAK_AT && sp >= HIT_BREAK_AT) this.hitBreakables(b, was, dv);

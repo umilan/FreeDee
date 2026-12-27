@@ -39,6 +39,7 @@ export const DEFAULTS = {
   gunPower: 1,          // ×: Gun ball impact — push and dent depth × this, dent / shatter width × its square root (gun.js); 0.1–20
   physQuality: 0.5,     // 0 performance … 1 realistic: walk mode's physics work at its busiest (physquality.js)
   textLast: null,       // Text tool: the font, weight, size, alignment, spacing… last set — a new text starts with them (text3d.js)
+  calmPhysics: true,    // walk mode: loose things may only gain so much speed / spin per physics step, softer contacts — no "exploding" scene when things come loose in tight spots (calmphys.js)
   pieceLife: 0.5,       // s: broken-off pieces (and Gun balls after their first hit) are removed this long after — shorter is lighter (walkphys.js pieceLife); 0.1–10
   hitPower: 1,          // ×: landing / hit dents on Bendable things — depth × this, width × its square root (walkphys.js hitDent); 0.1–20
   gunKnocks: true,     // walk Gun (5): its balls knock ordinary things loose (Settings → Walk → Physics)
