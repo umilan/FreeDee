@@ -30,6 +30,9 @@ export const DEFAULTS = {
   groundPlane: true,
   collisionBudget: 400000, // triangles: in bigger scenes small dense parts (≤ 3 m) collide as their boxes, so collision builds fast (0: always exact)
   reduceKeep: 50,      // Actions → Reduce: the share of triangles to keep, %
+  libSource: 'models',  // Library: the source shown — models (Sketchfab), materials, textures (Poly Haven), icons (Iconify)
+  libTexRes: '1k',     // Library → Materials / Textures: the images' size (1k, 2k, 4k)
+  libIconStyle: 'all', // Library → Icons: the sets searched (all, line, filled, emoji)
   libMaxTris: 0,       // Library: only Sketchfab models with at most this many triangles (0: any)
   libFewest: false,    // Library: results sorted fewest triangles first
   grabReach: true,     // walk mode's Grab takes only things within reach (5 m × person size); off: anything you point at

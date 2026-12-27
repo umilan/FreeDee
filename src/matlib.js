@@ -4,6 +4,7 @@
 // selection a 'copy' look whose source is the library entry ({ mode: 'copy', lib: id }) — kept with the session,
 // one ⌘Z, painted as its own copy like any picked material.
 import * as THREE from 'three';
+import { phSource } from './polyhaven.js';
 
 const S = 256; // the texture's size (it tiles); the patterns are drawn in its pixels
 let SZ = S; // the size being drawn now (S, or small for a menu preview)
@@ -130,6 +131,7 @@ export function libMaterial(id) {
 
 /** A stand-in "object" for a 'copy' look whose source is the library (what copySource gives). */
 export function libSource(id) {
+  if (String(id).startsWith('ph:')) return phSource(String(id).slice(3)); // a Poly Haven material (Library → Materials)
   if (!BY.has(id)) return null;
   if (!SRC.has(id)) SRC.set(id, { isLib: true, libId: id, name: `${BY.get(id).name} (in the app)`, type: 'Library', userData: {}, material: libMaterial(id), parent: null });
   return SRC.get(id);

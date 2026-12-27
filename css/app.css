@@ -2283,3 +2283,18 @@ body.decal-pick #viewport canvas { cursor: copy !important; }
 .reduce-box { margin-top: 8px; padding: 8px; border: var(--border); border-radius: 8px; background: var(--surface-hover); }
 .reduce-box .btn-row { justify-content: space-between; align-items: center; }
 .reduce-box p { margin: 6px 0 0; font-size: 11px; }
+
+/* Library sources (libhub.js): the switch, kind chips, icon tiles */
+.lib-src { display: flex; margin-bottom: 8px; }
+.lib-src button { flex: 1; padding-left: 2px; padding-right: 2px; white-space: nowrap; }
+.lib-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.lib-chips .chip { font: inherit; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: var(--border); background: transparent; color: var(--text-muted); cursor: pointer; }
+.lib-chips .chip:hover { background: var(--surface-hover); color: var(--text); }
+.lib-chips .chip.active { background: var(--accent); border-color: transparent; color: #fff; }
+.lib-res-label { font-size: 11px; white-space: nowrap; }
+.lib-status a { color: var(--accent); }
+.lib-thumb.light { background: #f2f2f0; }
+.lib-thumb.light img { object-fit: contain; padding: 18%; box-sizing: border-box; }
+.lib-grid.icons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lib-grid.icons .lib-thumb { aspect-ratio: 1; }
+.lib-grid.icons .lib-name { text-transform: capitalize; }

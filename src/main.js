@@ -5,7 +5,7 @@ import { TexSave, putTexture } from './texsave.js';
 import { WalkPhysics } from './walkphys.js';
 import { Decals } from './decal.js';
 import { openRepair as openRepairPanel } from './repair.js';
-import { Library } from './library.js';
+import { LibraryHub } from './libhub.js';
 import { makeShaper } from './faceshaper.js';
 import { duplicateNode } from './duplicate.js';
 import { LIB, libSource, libSwatch } from './matlib.js';
@@ -2221,8 +2221,8 @@ class App {
   }
 
   /** Give the selection the material of src: its look when it has one, else its own material. */
-  applyPickedMaterial(src) {
-    const sel = this.tree.selection.length ? this.tree.selection : [this.tree.selected].filter(Boolean);
+  applyPickedMaterial(src, targets = null) {
+    const sel = targets || (this.tree.selection.length ? this.tree.selection : [this.tree.selected].filter(Boolean));
     if (!sel.length || !(src?.isMesh || src?.isLib)) return;
     const own = src.isLib ? { mode: 'original' } : effectiveLook(src);
     const look = src.isLib ? { mode: 'copy', lib: src.libId } : own.mode !== 'original' ? { ...own } : copyLook(src); // (the app's library: its entry)
@@ -2246,7 +2246,8 @@ class App {
     this.session.saveState();
     const mat = src.userData.origMaterial ?? src.material;
     const name = own.mode !== 'original' ? lookInfo(own.mode).label : (Array.isArray(mat) ? mat[0]?.name : mat?.name) || src.name || 'that object';
-    this.toast(`Material from ${name}`, '', 1500);
+    this.toast(src.isLib ? `${mat?.name || 'Material'} on ${sel.length === 1 ? (sel[0].name || 'the object') : `${sel.length} objects`} — ⌘Z undoes` : `Material from ${name}`, '', 1800);
+    this.renderSelection();
   }
 
   /**
@@ -3864,7 +3865,7 @@ class App {
     });
     setSetting('leftTab', tab);
     if (tab === 'materials') this.materialsPanel.invalidate();
-    if (tab === 'library') { this.library ||= new Library(this, $('#library')); this.library.shown(); } // (made when first opened: no search before)
+    if (tab === 'library') { this.library ||= new LibraryHub(this, $('#library')); this.library.shown(); } // (made when first opened: no search before)
   }
 
   /** What sel (and everything inside it) shows: its look and the file's material, for a material undo step. */
@@ -4040,9 +4041,13 @@ class App {
     sel = this.matTargets(sel);
     const input = document.createElement('input');
     input.type = 'file'; input.accept = 'image/*';
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
+    input.onchange = () => { if (input.files?.[0]) this.useTextureFile(sel, input.files[0]); };
+    input.click();
+  }
+
+  /** The image file as the texture of sel's materials (Replace texture, Library → Textures): kept with the session, one ⌘Z. */
+  async useTextureFile(sel, file, opts = {}) {
+    {
       let tex;
       if (/\.gif$/i.test(file.name) || file.type === 'image/gif') tex = await gifTexture(await file.arrayBuffer(), file.name); // animated: plays while walking (gifanim.js)
       if (!tex) try { tex = await new THREE.TextureLoader().loadAsync(URL.createObjectURL(file)); } catch { this.toast('Could not read that image', 'error', 3000); return; }
@@ -4052,6 +4057,7 @@ class App {
       const texKey = await this.texSave.store(file); // kept with the session (texsave.js)
       const made = new Map(), entries = new Set(), before = this.matState(sel);
       let n = 0;
+      if (opts.own) for (const o of sel) o.traverse((x) => { if (x.userData.look?.mode === 'copy') { delete x.userData.look; delete x.userData.paintMat; } }); // (Library → Textures: on the object's own material, not a picked one over it)
       const swap = (m, e) => {
         if (!m || !('map' in m)) return m;
         if (made.has(m)) return made.get(m);
@@ -4073,8 +4079,7 @@ class App {
       this.toast(`Texture ${file.name} on ${n} object${n === 1 ? '' : 's'}${isGifTexture(tex) ? ' — animated: it plays while walking' : ''} — ⌘S saves it into the file`, '', 3500);
       this.session.saveState();
       this.renderSelection();
-    };
-    input.click();
+    }
   }
 
   setOrbit(on, frame = true) {
