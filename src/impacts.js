@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { piecesPerBreak, piecesAtOnce } from './physquality.js';
 
 const _tri = new THREE.Triangle();
-const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3(), _inv = new THREE.Matrix4();
+const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _n = new THREE.Vector3(), _inv = new THREE.Matrix4(), _d = new THREE.Vector3(), _m3 = new THREE.Matrix3();
 
 export class Impacts {
   constructor(app) {
@@ -140,14 +140,26 @@ export class Impacts {
     mesh.updateWorldMatrix(true, false);
     _inv.copy(mesh.matrixWorld).invert();
     const s = Math.max(1e-6, mesh.matrixWorld.getMaxScaleOnAxis());
-    const lp = _v.copy(p).applyMatrix4(_inv), ld = _n.copy(dir).transformDirection(_inv), lr = r / s, ldep = depth / s, lr2 = lr * lr;
+    const lp = _v.copy(p).applyMatrix4(_inv), ld = _n.copy(dir).transformDirection(_inv), lr = r / s, lr2 = lr * lr;
+    const ldep = Math.min(depth / s, lr * 0.5); // (a dent is never deeper than half as wide)
+    if (!(ldep > 0) || !Number.isFinite(lr) || !Number.isFinite(lp.x) || !Number.isFinite(ld.x)) return;
     const lim = this.limit(mesh);
+    // each point stays within 0.6 × the dent's radius of where it was when walking began, however many hits land on
+    // it: hit after hit on the same spot used to pull single points metres out (long spikes; their broken-off pieces'
+    // huge collision shapes then smashed everything around)
+    const O = this.orig.get(mesh)?.attributes.position, far = r * 0.6, lin = _m3.setFromMatrix4(mesh.matrixWorld); // (far: in metres)
     let moved = 0;
     for (let i = 0; i < P.count; i++) {
       const dx = P.getX(i) - lp.x, dy = P.getY(i) - lp.y, dz = P.getZ(i) - lp.z, d2 = dx * dx + dy * dy + dz * dz;
       if (d2 >= lr2) continue;
       const t = 1 - d2 / lr2, w = t * t * ldep;
       _a.set(P.getX(i) + ld.x * w, P.getY(i) + ld.y * w, P.getZ(i) + ld.z * w).clamp(lim.min, lim.max); // (never more than twice its size)
+      if (O && O.count === P.count) {
+        _b.set(O.getX(i), O.getY(i), O.getZ(i));
+        _c.subVectors(_a, _b);
+        const l = _d.copy(_c).applyMatrix3(lin).length(); // (how far in the world: a stretched mesh's axes differ)
+        if (l > far) _a.copy(_b).addScaledVector(_c, far / l);
+      }
       P.setXYZ(i, _a.x, _a.y, _a.z);
       moved++;
     }

@@ -463,9 +463,7 @@ class App {
       if (!$('#add-menu').hidden && !e.target.closest('#add-menu, [data-id="add"]')) this.showAddMenu(false);
       for (const [id, tm] of Object.entries(this.toolMenus || {})) if (id !== 'add' && !tm.el.hidden && !e.target.closest(`#${tm.el.id}, #toolbar [data-id="${id}"]`)) this.showToolMenu(id, false);
     }, true);
-    $('#file-open').innerHTML = icon('upload');
-    $('#file-open').onclick = () => $('#file-input').click();
-    // the left panel's header: ☰ menu · FreeDee · undo · redo · save · open
+    // the left panel's header: ☰ menu · FreeDee · undo · redo · save (Open: in the ☰ menu, or drop files)
     $('#app-menu-btn').innerHTML = icon('menu');
     $('#app-menu-btn').onclick = () => this.showAppMenu($('#app-menu').hidden);
     $('#file-undo').innerHTML = icon('undo');

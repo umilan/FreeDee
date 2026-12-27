@@ -141,7 +141,7 @@ export class Input extends EventTarget {
         return;
       }
       // walking: 0–9 pick the walk bar's tools (0: Nothing; the same again: Nothing)
-      if (!e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && /^(Digit|Numpad)[0-9]$/.test(code) && document.body.classList.contains('walking')) {
+      if (!e.altKey && !e.metaKey && !e.ctrlKey && /^(Digit|Numpad)[0-9]$/.test(code) && document.body.classList.contains('walking')) {
         e.preventDefault();
         if (!e.repeat) this.emit('action', `walkTool${code.slice(-1)}`);
         return;
