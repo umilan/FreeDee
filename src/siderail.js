@@ -1,8 +1,8 @@
 // Tablets: a navigation rail on the right edge (or the left: Settings → Phones → Panel rail) instead of the two side panels' toggles and tabs. One panel at a time
 // opens beside it, on the left (sliding in):
 //   (the app menu is the heading's ☰: the heading — ☰ · FreeDee · undo · redo · save · open — is a bar across the
-//   top of the rail and the open panel) · Layers (layers and materials) · Object (the selection and
-//   its transform) · Material (the selection's material) · Tool (the tool that is on: the other tools of its toolbar
+//   top of the rail and the open panel) · Layers (layers and materials) · Selection (the selection, its
+//   transform and material) · Tool (the tool that is on: the other tools of its toolbar
 //   menu on top, then its settings box; mesh edit's select tool) · Scene (background, lighting, effects) ·
 //   Settings · Help
 // Tapping the lit item again closes its panel. A pane with nothing to show says why. Tool boxes never float over the
@@ -14,8 +14,7 @@ const ITEMS = [
   ['menu', 'menu', 'Menu'],
   ['tool', 'toolbox', 'Tool'],
   ['layers', 'tree', 'Layers'],
-  ['design', 'gizmo', 'Object'],
-  ['material', 'palette', 'Material'],
+  ['design', 'gizmo', 'Selection'],
   ['scene', 'sun', 'Scene'],
   null,
   ['settings', 'settings', 'Settings'],

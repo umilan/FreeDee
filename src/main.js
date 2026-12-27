@@ -91,7 +91,8 @@ import { MeshSave } from './meshsave.js';
 import { planSave, chooseFile, saveEntry, saveFormat, planScene, saveScene } from './exporter.js';
 import { showSavePanel } from './savepanel.js';
 import { subdivideGeometry } from './subdivide.js';
-import { runBusy } from './busy.js';
+import { runBusy, drive } from './busy.js';
+import { reduceSteps, trisOf } from './reduce.js';
 import { gifTexture, isGifTexture, tickGifs } from './gifanim.js';
 import { ObjectSymmetry, withMirrors } from './objsym.js';
 import { ToolDock } from './tooldock.js';
@@ -401,12 +402,12 @@ class App {
     board('Exit').appendChild(exit);
     // tools (select · measure · paint)
     const tools = board('Tools');
-    // 0–9 pick them in order (Nothing is 0, the default); the same number again: Nothing
+    // 0–9 pick them in order (Nothing is 0; Grab, 4, is on when a walk starts); the same number again: Nothing
     [['walkNone', 'none', 'Nothing (0) — just walking: clicks only look around, nothing gets selected'],
-      ['walkPick', 'pick', 'Select (V, 1) — click an object to select it and leave walk mode'],
+      ['walkPick', 'pick', 'Select (V, 1) — click an object to select it (the layer, as in the 3D view; ⌘: the single part) and leave walk mode'],
       ['walkMeasure', 'measure', 'Measure (M, 2) — click to place points; every two make a dimension line'],
       ['walkPaint', 'brush', 'Paint (B, 3) — hold the mouse button to spray at the crosshair'],
-      ['walkGrab', 'grab', 'Grab (4) — hold the mouse button on a thing to take it, move to carry it (whatever it weighs), let go to drop or throw it. Loose things fall, tip and roll, and you push them by walking into them (by weight); they go back when you leave walk mode'],
+      ['walkGrab', 'grab', 'Grab (4, on when a walk starts) — hold the mouse button on a thing to take it, move to carry it (whatever it weighs), let go to drop or throw it. Loose things fall, tip and roll, and you push them by walking into them (by weight); they go back when you leave walk mode'],
     ].forEach(([id, ic, title], i) => { const b = mk(tools, id, ic, title); b.insertAdjacentHTML('beforeend', `<kbd class="wk-num">${i}</kbd>`); });
     // the mode switch (edit · walk · fly) is in the view controls, top right
     // Panel toggles: floating next to each panel (bottom corners of the view; top corners on touch)
@@ -967,7 +968,7 @@ class App {
   }
 
   setMode(m) {
-    if (m !== 'orbit' && this.mode.orbit) { this.walkNoTool = true; this.walkGrab = false; } // a walk starts with Nothing (0): clicks only look around
+    if (m !== 'orbit' && this.mode.orbit) { this.walkNoTool = false; this.walkGrab = true; } // a walk starts with Grab (4)
     this._drop = null;
     if (!this.models.entries.length) return;
     if (m !== 'orbit' && this.meshEdit) this.exitMeshEdit(); // walking / flying ends mesh editing
@@ -2072,8 +2073,9 @@ class App {
         <button class="btn small primary" data-s="fit" title="Fit in view and orbit around it (A)">Fit (A)</button>
         ${dis(meshes, `<button class="btn small" data-s="sameMat" title="Select every object that uses the same material as the selection (same material, or same material name)">Select same material</button>`)}
         ${dis(meshes && !this.meshEdit, `<div class="btn-group" role="group" aria-label="Subdivide"><button class="btn small" data-s="subdiv" title="Split every face of the selected meshes into quads (a quad into 4, a triangle into 3) — the shape stays as it is. Again: finer">Subdivide</button><button class="btn small" data-s="subsmooth" title="Split every face into quads and round the shape (Catmull-Clark) — a cube becomes a rounded box. Again: smoother">Smooth</button></div>`)}
+        ${dis(meshes && !this.meshEdit, `<button class="btn small${this._reduceOpen ? ' active' : ''}" data-s="reduce" title="Reduce: fewer triangles for the selected meshes — keep the share you set (low poly), the shape as close as it goes">${icon('triangle')} Reduce</button>`)}
         ${dis(meshes && !this.meshEdit && sel.length === 1, `<button class="btn small" data-s="repair" title="Repair mesh: find what is broken — points not joined, broken triangles, flipped faces (dark patches), holes, loose pieces — and fix it (opens mesh edit with its rows)">${icon('wrench')} Repair</button>`)}
-      </div>${this.objSym.linkHtml(sel)}${this.objSym.sectionHtml(sel)}${this.liveBool.sectionHtml(sel)}${this.boolTool.sectionHtml(sel)}${this.decals.sectionHtml(sel)}`;
+      </div>${meshes && !this.meshEdit && this._reduceOpen ? this.reduceRowHtml(tris) : ''}${this.objSym.linkHtml(sel)}${this.objSym.sectionHtml(sel)}${this.liveBool.sectionHtml(sel)}${this.boolTool.sectionHtml(sel)}${this.decals.sectionHtml(sel)}`;
     this.bindLookRows(el, sel);
     this.bindAdjustRows(el, sel);
     this.gizmo.bindPanel(el);
@@ -2087,6 +2089,12 @@ class App {
     el.querySelector('[data-s="replaceTex"]')?.addEventListener('click', () => this.replaceTexture(sel));
     el.querySelector('[data-s="subdiv"]')?.addEventListener('click', () => this.subdivide(sel, false));
     el.querySelector('[data-s="repair"]')?.addEventListener('click', () => this.repairMesh(sel[0]));
+    el.querySelector('[data-s="reduce"]')?.addEventListener('click', () => { this._reduceOpen = !this._reduceOpen; this.renderSelection(); });
+    if (this._reduceOpen && el.querySelector('#reduce-keep')) {
+      const est = el.querySelector('[data-reduce-est]');
+      this.bindSliderField(el, 'reduce-keep', (v) => { setSetting('reduceKeep', v); if (est) est.textContent = `${Math.round(tris).toLocaleString()} → about ${Math.round(tris * v / 100).toLocaleString()} triangles`; });
+      el.querySelector('[data-s="reduceGo"]').onclick = () => this.reduceMeshes(sel, (settings.reduceKeep || 50) / 100);
+    }
     this.objSym.bind(el, sel);
     this.liveBool.bind(el, sel);
     this.decals.bind(el, sel);
@@ -3228,7 +3236,7 @@ class App {
         const hit = this.pick(pos, { select: !this.matPick && !this.decalPick });
         if (hit?.object) {
           // the single object (what a click selects there) while walking, with Cmd/Ctrl held, or while picking a material
-          const deep = (walking && !this.walkGrab) || this._deep || this.matPick || this.decalPick;
+          const deep = this._deep || this.matPick || this.decalPick; // (the layer a click picks, as in the 3D view; ⌘: the single part)
           target = walking && this.walkGrab && !this.tool ? this.grabTarget(hit.object, this._deep) : deep ? hit.object : tree.pickTarget(hit.object);
         }
       }
@@ -3947,6 +3955,44 @@ class App {
    * (subdivide.js); Smooth also rounds them. The geometry changes in place (a shape shared with objects outside the
    * selection gets its own copy); one ⌘Z.
    */
+  /** Actions → Reduce: the row with Keep % (5 % steps), the triangles it would leave, and Reduce. */
+  reduceRowHtml(tris) {
+    const keep = settings.reduceKeep || 50;
+    return `<div class="reduce-box"><div class="row"><label for="reduce-keep" title="The share of triangles to keep (5 % steps)">Keep</label>${this.sliderField('reduce-keep', { min: 5, max: 95, step: 5, value: keep, def: 50, unit: '%' })}</div>
+      <div class="btn-row"><span class="muted" data-reduce-est>${Math.round(tris).toLocaleString()} → about ${Math.round(tris * keep / 100).toLocaleString()} triangles</span><button class="btn small primary" data-s="reduceGo">Reduce</button></div>
+      <p class="muted">Open edges and texture seams stay, so a mesh with many seams may keep more. ⌘Z undoes.</p></div>`;
+  }
+
+  /** Reduce the selected meshes to keep × their triangles (the progress card; Cancel puts them back; one ⌘Z). */
+  reduceMeshes(sel, keep) {
+    return runBusy(this, async (tick) => {
+      const geoms = new Set();
+      for (const o of sel) o?.traverse((x) => { if (x.isMesh && !x.isInstancedMesh && !x.userData.lookPart && !x.userData.measurePart && x.geometry?.attributes?.position && trisOf(x.geometry) > 8) geoms.add(x.geometry); });
+      if (!geoms.size) { this.toast('No meshes to reduce', '', 1400); return; }
+      const list = [...geoms], steps = [];
+      let before = 0, after = 0;
+      try { // Cancel: the meshes done so far go back
+        for (const [i, g] of list.entries()) {
+          const pre = list.length > 1 ? `Mesh ${i + 1} of ${list.length} · ` : '';
+          const made = await drive(reduceSteps(g, keep), (t, f) => tick(pre + t, f), i / list.length, (i + 1) / list.length);
+          before += trisOf(g);
+          if (!made) { after += trisOf(g); continue; }
+          const was = geomState(g);
+          setGeomState(g, { attrs: { ...made.attributes }, index: made.index, groups: made.groups, quads: null, ngons: null });
+          after += trisOf(g);
+          steps.push({ g, was, now: geomState(g) });
+        }
+        await tick('Updating…', 1);
+      } catch (e) { for (const s of steps) { setGeomState(s.g, s.was); this.vsel.changed(s.g); } throw e; }
+      if (!steps.length) { this.toast('Nothing to reduce at that share', '', 1400); return; }
+      const apply = (k) => { for (const s of steps) { setGeomState(s.g, s[k]); this.vsel.changed(s.g); } this.scheduleColliderRebuild(); this.viewer.requestRender?.(); this.renderSelection(); };
+      apply('now');
+      this.toast(`Reduced: ${Math.round(before).toLocaleString()} → ${Math.round(after).toLocaleString()} triangles — ⌘Z undoes`, '', 2400);
+      const undo = () => { apply('was'); this.toast('Undone: Reduce', '', 1000); return () => { apply('now'); this.toast('Redone: Reduce', '', 1000); return undo; }; };
+      this.pushUndo({ undo });
+    });
+  }
+
   subdivide(sel, smooth) { return runBusy(this, (tick) => this.subdivideWork(sel, smooth, tick)); }
 
   /** subdivide()'s work, mesh by mesh with the progress card (busy.js). */
@@ -4670,7 +4716,7 @@ class App {
       if (aimed && hitW) {
         if (this.tool === 'annotate') { this.input.exitLock?.(); this.annotate.add(hitW); }
         else if (this.tool === 'measure') this.measure.add(hitW);
-        else { this.showLayersFor(); this.tree.select(hitW.object, true); } // selecting leaves walk mode
+        else { this.showLayersFor(); this.tree.select(info.meta ? hitW.object : this.tree.pickTarget(hitW.object), true); } // the layer, as in the 3D view (⌘: the single part); selecting leaves walk mode
         return;
       }
       if (aimed && this.tool === 'measure') { this.toast('Nothing there', '', 1200); return; }

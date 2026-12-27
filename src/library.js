@@ -6,6 +6,9 @@
 // The layer is named with its author and licence (most models are CC Attribution: their author must be credited).
 import * as THREE from 'three';
 import { icon } from './icons.js';
+import { settings, setSetting } from './settings.js';
+
+const DETAIL = [[0, 'Any'], [10000, '10k'], [50000, '50k'], [200000, '200k']]; // triangles: Sketchfab's max_face_count
 
 const API = 'https://api.sketchfab.com/v3';
 const TOKEN_KEY = '3dwalk.sketchfabToken'; // (storage keys keep the old name)
@@ -36,6 +39,10 @@ export class Library {
       <form class="lib-search" role="search">
         <input type="search" placeholder="Search Sketchfab…" aria-label="Search downloadable models on Sketchfab" enterkeyhint="search">
       </form>
+      <div class="lib-filter">
+        <div class="segmented small" role="radiogroup" aria-label="Triangles at most" title="Only models with at most this many triangles (low poly: 10k)">${DETAIL.map(([v, t]) => `<button type="button" data-max="${v}" title="${v ? `At most ${t} triangles` : 'Any number of triangles'}">${v ? `≤${t}` : t}</button>`).join('')}</div>
+        <button type="button" class="icon-btn sm lib-sort" data-sort aria-label="Fewest triangles first" title="Fewest triangles first (sorts the results loaded so far — Sketchfab can't sort by it)">${icon('sortFew')}</button>
+      </div>
       <div class="lib-token"></div>
       <div class="lib-status muted"></div>
       <div class="lib-grid"></div>
@@ -49,6 +56,17 @@ export class Library {
     this.input.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(() => this.search(this.input.value), 450); });
     this.input.addEventListener('keydown', (e) => e.stopPropagation()); // (typing is not the app's shortcuts)
     this.moreRow.querySelector('button').onclick = () => this.more();
+    const filter = el.querySelector('.lib-filter');
+    const mark = () => {
+      for (const b of filter.querySelectorAll('[data-max]')) { const on = +b.dataset.max === (settings.libMaxTris || 0); b.classList.toggle('active', on); b.setAttribute('aria-checked', on); }
+      const s = filter.querySelector('[data-sort]'); s.classList.toggle('active', !!settings.libFewest); s.setAttribute('aria-pressed', !!settings.libFewest);
+    };
+    mark();
+    filter.onclick = (e) => {
+      const m = e.target.closest('[data-max]'), s = e.target.closest('[data-sort]');
+      if (m) { setSetting('libMaxTris', +m.dataset.max); mark(); this.search(this.input.value); }
+      if (s) { setSetting('libFewest', !settings.libFewest); mark(); this.renderGrid(); }
+    };
     this.grid.addEventListener('click', (e) => {
       const add = e.target.closest('[data-add]');
       if (add) { e.preventDefault(); this.add(add.dataset.add); }
@@ -100,6 +118,7 @@ export class Library {
     this.query = q.trim();
     const p = new URLSearchParams({ type: 'models', downloadable: 'true', count: '24', archives_flavours: 'false' });
     if (this.query) p.set('q', this.query); else p.set('sort_by', '-likeCount');
+    if (settings.libMaxTris > 0) p.set('max_face_count', String(settings.libMaxTris)); // (low poly: the filter row)
     this.items = []; this.next = null;
     await this.fetchPage(`${API}/search?${p}`);
   }
@@ -130,7 +149,8 @@ export class Library {
 
   renderGrid() {
     const can = !!this.token, drag = can && !document.body.classList.contains('tablet');
-    this.grid.innerHTML = this.items.map((m) => {
+    const list = settings.libFewest ? [...this.items].sort((a, b) => (a.faceCount || 0) - (b.faceCount || 0)) : this.items; // (fewest triangles first)
+    this.grid.innerHTML = list.map((m) => {
       const imgs = (m.thumbnails?.images || []).filter((i) => i.width >= 200).sort((a, b) => a.width - b.width);
       const img = imgs[0]?.url || m.thumbnails?.images?.[0]?.url || '';
       const a = m.archives || {}, size = a.glb?.size || a.gltf?.size, lic = shortLicence(m.license?.label), who = m.user?.displayName || m.user?.username || '';

@@ -1674,7 +1674,6 @@ body.tablet .side-toggle { display: none; }
 #tab-design .rail-empty { padding: 16px; margin: 0; line-height: 1.5; }
 #tab-design.pane-design :is(#design-scene, #tool-slot) { display: none; }
 /* Object without the material, Material only the material */
-#tab-design.pane-design #design-selection :is(.divider:has(+ .mat-head), .mat-head, .mat-head + .section-body) { display: none; }
 #tab-design.pane-material :is(#design-models, #design-scene, #tool-slot) { display: none; }
 #tab-design.pane-material #design-selection > :not(.mat-head, .mat-head + .section-body) { display: none; }
 #tab-design.pane-scene :is(#design-selection, #design-models, #tool-slot) { display: none; }
@@ -2195,7 +2194,6 @@ body.bar-top #toolbar .bar-ovf-sheet, body.phone-up #toolbar .bar-ovf-sheet { to
 body.phone-up #tab-design.bar-under-head > :is(#rail-bar-tools, #rail-tools) { display: none; } /* (upright phones: a tool's heading is the sheet's header — the folded tiles above it go) */
 /* desktop: Design, Material and Scene are tabs of the right panel — each shows its part of the Design section */
 #tab-design.dp-design #design-scene { display: none; }
-#tab-design.dp-design #design-selection :is(.divider:has(+ .mat-head), .mat-head, .mat-head + .section-body) { display: none; }
 #tab-design.dp-material :is(#design-models, #design-scene, #tool-slot) { display: none; }
 #tab-design.dp-material #design-selection > :not(.mat-head, .mat-head + .section-body) { display: none; }
 #tab-design.dp-material #design-selection > .mat-head { margin-top: 0; }
@@ -2206,6 +2204,12 @@ body.phone-up #tab-design.bar-under-head > :is(#rail-bar-tools, #rail-tools) { d
 /* Library (left panel): Sketchfab search, the token help and a grid of results */
 #library { display: flex; flex-direction: column; gap: 8px; padding-bottom: 16px; }
 .lib-search input { width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px; border-radius: 6px; border: var(--border); background: var(--surface-active); color: var(--text); font: inherit; }
+.lib-filter { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.lib-filter .segmented { flex: 1; min-width: 0; display: flex; flex-wrap: nowrap; overflow: hidden; }
+.lib-filter .segmented button { flex: 1; white-space: nowrap; padding-left: 4px; padding-right: 4px; }
+.lib-sort { flex: none; }
+.lib-sort svg { width: 14px; height: 14px; }
+.lib-sort.active { background: var(--accent); color: #fff; }
 .lib-token-help { border: var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.45; background: var(--surface-hover); }
 .lib-token-help ol { margin: 6px 0 8px; padding-left: 18px; }
 .lib-token-help a { color: var(--accent); }
@@ -2274,3 +2278,8 @@ body.decal-pick #viewport canvas { cursor: copy !important; }
 .svg-opt:hover, .svg-opt:focus-visible { border-color: var(--accent); background: var(--surface-active); }
 .svg-opt b { font-size: 13px; }
 .svg-opt span { font-size: 12px; color: var(--text-dim); line-height: 1.4; }
+
+/* Actions → Reduce: Keep % and its triangle estimate */
+.reduce-box { margin-top: 8px; padding: 8px; border: var(--border); border-radius: 8px; background: var(--surface-hover); }
+.reduce-box .btn-row { justify-content: space-between; align-items: center; }
+.reduce-box p { margin: 6px 0 0; font-size: 11px; }
