@@ -14,7 +14,7 @@ export class Input extends EventTarget {
     this.keys = new Set();
     this.look = { dx: 0, dy: 0 };      // accumulated look delta in "mouse pixels"
     this.joy = new THREE.Vector2();      // joystick -1..1 (x right, y forward)
-    this.touchHeld = { up: false, down: false, jump: false };
+    this.touchHeld = { up: false, down: false, jump: false, fire: false }; // (fire: the Gun's button: gun.js)
     this.runToggle = false;
     this.locked = false;
     this.toolActive = false;             // when true, clicks go to the tool instead of pointer-lock
@@ -355,12 +355,13 @@ export class Input extends EventTarget {
         e.preventDefault(); b.classList.add('pressed');
         if (act === 'up' || act === 'down') this.touchHeld[act] = true;
         else if (act === 'jump') { this.touchHeld.jump = true; this.emit('action', 'jump'); }
+        else if (act === 'fire') this.touchHeld.fire = true;
         else if (act === 'noclip') this.emit('action', 'toggleNoclip');
         else if (act === 'run') { this.runToggle = !this.runToggle; b.classList.toggle('on', this.runToggle); }
       });
       // iOS asks for motion permission only from a click (a full tap), not from pointerdown
       if (act === 'gyro') b.addEventListener('click', () => this.emit('action', 'toggleGyro'));
-      const rel = () => { b.classList.remove('pressed'); if (act === 'up' || act === 'down' || act === 'jump') this.touchHeld[act] = false; };
+      const rel = () => { b.classList.remove('pressed'); if (act === 'up' || act === 'down' || act === 'jump' || act === 'fire') this.touchHeld[act] = false; };
       b.addEventListener('pointerup', rel); b.addEventListener('pointercancel', rel); b.addEventListener('pointerleave', rel);
     }
   }

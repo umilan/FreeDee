@@ -43,11 +43,10 @@ export class WalkGun {
     const app = this.app, cv = app.viewer.renderer.domElement;
     cv.addEventListener('pointerdown', (e) => {
       if (app.mode.orbit || !app.walkGun || app.tool) return;
-      if (e.pointerType === 'mouse' && (e.button !== 0 || !app.input.locked)) return; // a free mouse: the click captures it first
+      if (e.pointerType !== 'mouse' || e.button !== 0 || !app.input.locked) return; // a free mouse: the click captures it first; touch: the Fire button (a drag looks around)
       e.preventDefault(); e.stopImmediatePropagation();
-      const pos = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY };
-      this.firing = { pos, id: e.pointerId, t: RATE };
-      this.fire(pos);
+      this.firing = { pos: null, id: e.pointerId, t: RATE };
+      this.fire(null);
     }, true);
     window.addEventListener('pointermove', (e) => { const f = this.firing; if (f?.pos && e.pointerId === f.id) f.pos = { x: e.clientX, y: e.clientY }; }, true);
     const up = (e) => { if (this.firing && (e.type === 'blur' || e.pointerId === this.firing.id)) this.firing = null; };
@@ -85,6 +84,10 @@ export class WalkGun {
   /** Each walking frame: keep firing while held, move the balls. */
   update(dt) {
     if (!dt || dt <= 0) return;
+    // touch: the Fire button, held — at the crosshair, like the mouse
+    const btn = !!this.app.input.touchHeld?.fire;
+    if (btn && !this.firing && !this.app.mode.orbit && this.app.walkGun && !this.app.tool) { this.firing = { pos: null, id: 'button', t: RATE }; this.fire(null); }
+    else if (!btn && this.firing?.id === 'button') this.firing = null;
     const f = this.firing;
     if (f) {
       if (this.app.mode.orbit || !this.app.walkGun || this.app.tool) this.firing = null;

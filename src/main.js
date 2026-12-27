@@ -423,7 +423,7 @@ class App {
       ['walkMeasure', 'measure', 'Measure (M, 2) — click to place points; every two make a dimension line'],
       ['walkPaint', 'brush', 'Paint (B, 3) — hold the mouse button to spray at the crosshair'],
       ['walkGrab', 'grab', 'Grab (4, on when a walk starts) — hold the mouse button on a thing to take it, move to carry it (whatever it weighs; it hangs from the point you took: by a corner it swings down, at its centre it stays level), let go to drop or throw it. Loose things fall, tip and roll, and you push them by walking into them (by weight); they go back when you leave walk mode'],
-      ['walkGun', 'gun', 'Gun (5) — click to fire a ball at the crosshair, hold to keep firing. Breakable materials shatter where hit, Bendable ones dent, Solid ones stay put; other things get knocked loose. All back as it was when you leave walk mode'],
+      ['walkGun', 'gun', 'Gun (5) — click (touch: the Fire button) to fire a ball at the crosshair, hold to keep firing. Breakable materials shatter where hit, Bendable ones dent, Solid ones stay put; other things get knocked loose. All back as it was when you leave walk mode'],
     ].forEach(([id, ic, title], i) => { const b = mk(tools, id, ic, title); b.insertAdjacentHTML('beforeend', `<kbd class="wk-num">${i}</kbd>`); });
     // the mode switch (edit · walk · fly) is in the view controls, top right
     // Panel toggles: floating next to each panel (bottom corners of the view; top corners on touch)
@@ -1534,6 +1534,8 @@ class App {
     this.rail?.sync(); // (tablets: the rail's lit item)
     this.fab?.sync?.(); // (the keyboard button's Points / Edges / Faces)
     const walking = !this.mode.orbit && this.models.entries.length > 0;
+    $('#crosshair').hidden = this.mode.orbit || !(this.input.locked || this.walkGun); // (touch: the Gun aims at it)
+    $('#touch-ui').classList.toggle('gun', !!this.walkGun && !this.mode.orbit); // the Fire button (touch)
     $('#toolbar').hidden = walking;
     $('#walkbar').hidden = !walking;
     document.body.classList.toggle('walking', walking); // corner buttons: bare white icons over the scene
@@ -1675,7 +1677,8 @@ class App {
     const noCard = hasContent || !!this.blankProject; // (New file: an empty project, not the welcome card)
     if ($('#welcome').hidden !== noCard) { $('#welcome').hidden = noCard; if (this._loadingOn) this.placeLoadingCard(true); }
     $('#app').classList.toggle('has-model', hasContent);
-    $('#crosshair').hidden = !this.input.locked || this.mode.orbit;
+    $('#crosshair').hidden = this.mode.orbit || !(this.input.locked || this.walkGun); // (touch: the Gun aims at it)
+    $('#touch-ui').classList.toggle('gun', !!this.walkGun && !this.mode.orbit);
     const hint = $('#hint');
     if (!hasContent) hint.hidden = true;
     else if (this.pegman?.armed) { hint.hidden = false; hint.innerHTML = `${isTouch ? 'Tap' : 'Click'} on the model where you want to stand · <b>Esc</b> to cancel`; }
@@ -1683,7 +1686,7 @@ class App {
     else if (this.matPick) { hint.hidden = false; hint.innerHTML = `${isTouch ? 'Tap' : 'Click'} an object to use its material · <b>Esc</b> to cancel`; }
     else if (this.mode.orbit) hint.hidden = true; // select mode: no hint over the view (see Help)
     else if (this.tool === 'pick') { hint.hidden = false; hint.innerHTML = `${isTouch ? 'Tap' : 'Click'} an object to select it`; }
-    else if (isTouch) { hint.hidden = this.hintDismissed; hint.innerHTML = 'Left stick: move · drag: look · buttons: jump · Shift run · fly · no-clip · gyro'; }
+    else if (isTouch) { hint.hidden = this.hintDismissed; hint.innerHTML = 'Left stick: move · drag: look · buttons: jump · Fire (Gun: at the crosshair) · Shift run · fly · no-clip · gyro'; }
     else hint.hidden = true; // walking on desktop: shortcuts are in Settings → Walk
     this.updateToolbarState();
     this.syncWalkTab();

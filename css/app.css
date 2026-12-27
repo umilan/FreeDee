@@ -497,6 +497,8 @@ kbd { display: inline-block; min-width: 16px; padding: 0 4px; border: var(--bord
 .tbtn.big { grid-column: span 2; width: 136px; height: 48px; font-size: 14px; }
 #touch-ui:not(.flying) .fly-only { display: none; }
 #touch-ui.flying .walk-only { display: none; }
+#touch-ui:not(.gun) .gun-only { display: none; }
+#touch-buttons .tbtn[data-act="fire"] { background: rgba(255, 122, 26, 0.35); border-color: rgba(255, 122, 26, 0.7); } /* (the balls' orange) */
 
 @media (max-width: 600px) {
   .welcome-card { padding: 24px 16px; }
