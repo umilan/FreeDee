@@ -1,5 +1,6 @@
 // FreeDee — app wiring: loading, walking, UI.
 import { phExtraMaps } from './polyhaven.js';
+import { separable, separateBuild, swapIn } from './separate.js';
 import { setSvgChooser, askSvg } from './svgimport.js';
 import { PaintSave } from './paintsave.js';
 import { TexSave, putTexture } from './texsave.js';
@@ -2135,6 +2136,40 @@ class App {
     }
   }
 
+  /**
+   * Selection ⋯ → Separate parts: each selected mesh made of pieces that share no point becomes a group of one mesh
+   * per piece, each with its own centre (separate.js). The groups get selected. One ⌘Z; kept with the session.
+   */
+  separateSelected() {
+    const sel = this.tree.selection.length ? this.tree.selection : this.tree.selected ? [this.tree.selected] : [];
+    const steps = [];
+    let whole = 0;
+    for (const o of sel) {
+      if (!separable(o)) continue;
+      const r = separateBuild(o);
+      if (!r) { whole++; continue; }
+      const e = this.models.entryOf(o);
+      steps.push({ o, ...r, e, op: { sep: this.layerPath(e, o), n: r.ms.length, c: r.centres } });
+    }
+    if (!steps.length) { this.toast(whole ? 'Already one piece — nothing to separate' : 'Select a mesh made of separate pieces', '', 1800); return; }
+    const prevSel = this.tree.selection.slice();
+    const refresh = (s) => {
+      for (const e of new Set(steps.map((x) => x.e))) applyLooks(e);
+      this.tree.setSelection(s, s[0] || null);
+      this.scheduleColliderRebuild(); this.session.saveState(); this.materialsPanel?.invalidate(); this.tree.render(); this.renderSelection();
+    };
+    const doIt = () => { for (const s of steps) { s.i = swapIn(s.o, s.g); s.e.deleted.push(s.op); } refresh(steps.map((s) => s.g)); };
+    const undoIt = () => {
+      for (const s of [...steps].reverse()) { swapIn(s.g, s.o); const k = s.e.deleted.lastIndexOf(s.op); if (k >= 0) s.e.deleted.splice(k, 1); }
+      refresh(prevSel);
+    };
+    doIt();
+    const n = steps.reduce((a, s) => a + s.ms.length, 0);
+    const undo = () => { undoIt(); this.toast('Undone: Separate parts', '', 1000); return () => { doIt(); this.toast('Redone: Separate parts', '', 1000); return undo; }; };
+    this.pushUndo({ undo });
+    this.toast(`Separated into ${n} parts${steps.length > 1 ? ` (${steps.length} layers)` : ''}, each with its own centre — ⌘Z undoes`, '', 2200);
+  }
+
   /** The Selection section's ⋯ menu: Hide / Show, Isolate, Show all · Duplicate, Group, Ungroup · Delete. */
   showSelMenu(anchor, sel) {
     if (this._selMenu) { this._selMenu.close(); return; }
@@ -2150,6 +2185,7 @@ class App {
       + item('duplicate', 'plus', 'Duplicate', '⌘D', (this.dupParts(sel).length || this.dupModels(sel).length) && !this.meshEdit)
       + item('group', 'group', 'Group', '⌘G', !this.meshEdit && (this.movableLayers(sel).length || this.topItems(sel).length))
       + item('ungroup', 'ungroup', 'Ungroup', '⇧⌘G', !this.meshEdit && sel.some((x) => this.canUngroup(x)))
+      + item('separate', 'separate', 'Separate parts', '', !this.meshEdit && sel.some((x) => separable(x)))
       + '<div class="menu-sep"></div>'
       + item('delete', 'trash', 'Delete', '⌫', sel.some((x) => x.userData.measure) || sel.some((x) => !x.userData.entry && !x.userData.measure), 'danger');
     document.body.appendChild(m);
@@ -2173,6 +2209,7 @@ class App {
       else if (id === 'duplicate') this.duplicateSelected();
       else if (id === 'group') this.groupSelected();
       else if (id === 'ungroup') this.ungroupSelected();
+      else if (id === 'separate') this.separateSelected();
       else if (id === 'delete') this.deleteSelected();
     });
     document.addEventListener('pointerdown', away, true);
