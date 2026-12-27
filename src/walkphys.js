@@ -425,7 +425,7 @@ export class WalkPhysics {
       const ms = [...this.floorMeshes]; this.floorMeshes.clear();
       const im = this.impacts, ok = !ms.includes(null) && patchCollider(this.app.collider, ms, im.lost, im.moved);
       for (const m of ms) { im.lost?.delete(m); im.moved?.delete(m); }
-      if (ok) { this.staticKey = null; this.app.viewer.invalidate?.(); return; } // (patched in place: much cheaper)
+      if (ok) { for (const m of ms) this.wakeNear(new THREE.Box3().setFromObject(m)); this.staticDirty = true; this.app.viewer.invalidate?.(); return; } // (patched in place: much cheaper)
       this.app.rebuildCollider?.(false);
     }, wait);
   }
@@ -510,7 +510,8 @@ export class WalkPhysics {
     };
     b.born = performance.now(); // (Calm physics: a soft start)
     this.bodies.push(b);
-    this.staticKey = null; // copy the floor around it (without it)
+    this.staticDirty = true; // copy the floor around it (without it)
+    this.wakeNear(box0); // (what lay on it)
     this.updateStatic();
     return b;
   }
@@ -616,10 +617,23 @@ export class WalkPhysics {
     for (const b of [...this.bodies, ...this.pieces]) { const t = b.rb.translation(); now.expandByPoint(_p.set(t.x, t.y, t.z)); }
     const reach = Math.max(4 * (app.personScale || 1), ...this.bodies.map((b) => b.size * 2));
     const inside = this.region && this.region.containsBox(now.clone().expandByScalar(reach / 2));
-    if (this.staticKey && this.staticKey[0] === c && this.staticKey[1] === gy && this.staticKey[2] === c?.userData.patched && inside) return;
-    for (const f of this.fixed) this.world.removeCollider(f, true);
+    if (!this.staticDirty && this.staticKey && this.staticKey[0] === c && this.staticKey[1] === gy && this.staticKey[2] === c?.userData.patched && inside) return;
+    this.staticDirty = false;
+    // who is woken: everything when the walking collision was built anew; else only what lies near what changed (a
+    // part that came loose, a floor that broke: wakeNear) — waking every resting thing at each copy (each part that
+    // came off, each step of the area following you) made them all hop as they settled again (dancing)
+    const all = !this.staticKey || this.staticKey[0] !== c || this.staticKey[1] !== gy;
+    for (const f of this.fixed) this.world.removeCollider(f, false);
     this.fixed = [];
-    for (const b of this.bodies) b.rb.wakeUp(); // (what rested on a part that broke away falls now)
+    const near = this.wakeAt || [], s = app.personScale || 1;
+    this.keepAsleep = [];
+    for (const b of this.bodies) {
+      if (b.rb.isSleeping() === false) continue;
+      const t = b.rb.translation(), r = b.size * 0.75 + 0.3 * s;
+      if (all || near.some((bx) => bx.distanceToPoint(_p.set(t.x, t.y, t.z)) <= r)) b.rb.wakeUp(); // (what rested on what broke away falls now)
+      else this.keepAsleep.push(b.rb); // (Rapier wakes it at the next step, meeting the new copy: put back to sleep then)
+    }
+    this.wakeAt = null;
     this.region = now.clone().expandByScalar(reach * 2);
     this.staticKey = [c, gy, c?.userData.patched];
     if (c) {
@@ -642,6 +656,9 @@ export class WalkPhysics {
     // the ground plate: 100 m thick, so nothing goes through however fast (and step() lifts back what still did)
     if (gy != null) this.fixed.push(this.world.createCollider(R.ColliderDesc.cuboid(1e4, GROUND_HALF, 1e4).setTranslation(0, gy - GROUND_HALF, 0).setFriction(0.8).setRestitution(0.1)));
   }
+
+  /** At the next copy of the floor, wake the loose things near world box bx (what changed there). */
+  wakeNear(bx) { if (bx && !bx.isEmpty()) (this.wakeAt ||= []).push(bx.clone()); }
 
   /** The layer the player stands on (from the walking collision), or null. */
   underPlayer() {
@@ -699,6 +716,7 @@ export class WalkPhysics {
       this.carry(dt / n);
       const snap = calm ? calmBefore([...this.bodies.map((b) => [b.rb, b.born]), ...this.pieces.map((pc) => [pc.rb, pc.born])], this.held?.b?.rb) : null;
       w.step();
+      if (this.keepAsleep?.length) { for (const rb of this.keepAsleep) if (rb.isValid?.() !== false) rb.sleep(); this.keepAsleep = null; } // (updateStatic)
       if (snap) calmAfter(snap, dt / n, ps);
     }
     if (calm) calmSettle(this.bodies.map((b) => [b.rb]), dt, this.held?.b?.rb, ps); // (rocking for ever: to sleep)
