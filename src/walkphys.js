@@ -7,10 +7,15 @@
 // cupboard stops you like a wall. The walking collision leaves loose things out (they are elsewhere now: its
 // userData.skip) and the floor around them is copied into Rapier from it. Leaving walk mode puts everything back
 // where it was; nothing of this is saved or in the undo history.
+// Material behaviour (behave.js): Solid things can't be taken or moved; the Gun (gun.js) shatters Breakable faces
+// into loose pieces (impacts.js, simulated here), dents Bendable ones, knocks other things loose; a Bendable thing
+// that lands hard bends where it hit.
 import * as THREE from 'three';
 import { settings } from './settings.js';
 import { objectForFace, firstHit } from './physics.js';
 import { runBusy } from './busy.js';
+import { behaviourOfMesh, hasSolid } from './behave.js';
+import { Impacts } from './impacts.js';
 
 const G = 9.81;              // m/s²
 const STEP_ON = 0.15;        // m (× person size): you step onto loose things lower than this
@@ -21,6 +26,9 @@ const GRIP = 0.9;            // the most you push with: GRIP × your weight (wha
 const REACH = 5;             // m (× person size): the farthest you can grab
 const CARRY = 15;            // 1/s: how fast a carried thing catches up with where you hold it
 const THROW = 12;            // m/s: the fastest throw
+const KNOCK_MAX = 3;         // m (× person size): the Gun knocks loose only things smaller than this
+const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
+const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
 const _ray = new THREE.Ray(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1);
 
 let R = null; // the Rapier module, once loaded
@@ -39,6 +47,9 @@ export class WalkPhysics {
     this.staticKey = null;
     this.skip = new Set(); // the meshes of loose things (left out of the walking collision)
     this.held = null;      // { b, local (the grabbed point, in the body), dist, pos (null: the crosshair) }
+    this.pieces = [];      // shattered faces: { mesh, rb }
+    this.pieceSet = new Set(); // their rigid bodies' handles (you walk through them)
+    this.impacts = new Impacts(app);
     this.bind();
   }
 
@@ -62,7 +73,84 @@ export class WalkPhysics {
     window.addEventListener('blur', up);
   }
 
-  get active() { return this.bodies.length > 0; }
+  get active() { return this.bodies.length > 0 || this.pieces.length > 0; }
+
+  /** Load Rapier (the progress card the first time); false when cancelled or the walk ended. */
+  async ready() {
+    if (R) { this.ensureWorld(); return true; }
+    const ok = await runBusy(this.app, async () => { await rapier(); return true; }, 'Loading physics…');
+    if (!ok || this.app.mode.orbit) return false;
+    this.ensureWorld();
+    return true;
+  }
+
+  /** The loose thing (or shattered piece) a mesh belongs to: { b } or { piece }, or null. */
+  looseOf(mesh) {
+    const pc = this.pieces.find((x) => x.mesh === mesh);
+    if (pc) return { piece: pc };
+    const b = this.bodies.find((x) => isInside(mesh, x.obj));
+    return b ? { b } : null;
+  }
+
+  /** Push a rigid body with impulse J (N·s, a Vector3) at world point p. */
+  impulse(rb, J, p) { rb.applyImpulseAtPoint({ x: J.x, y: J.y, z: J.z }, { x: p.x, y: p.y, z: p.z }, true); }
+
+  /**
+   * The Gun hit obj (an ordinary thing, not loose yet) at point p with impulse J: it comes loose and flies — unless
+   * it is too big, Solid, has loose things inside, or you stand on it.
+   */
+  async knock(obj, p, J) {
+    const app = this.app;
+    if (!obj || hasSolid(obj) || this.bodies.some((x) => isInside(x.obj, obj) || isInside(obj, x.obj))) return false;
+    const size = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+    if (Math.max(size.x, size.y, size.z) > KNOCK_MAX * (app.personScale || 1)) return false;
+    const under = this.underPlayer();
+    if (under && (under === obj || isInside(under, obj))) return false;
+    if (!(await this.ready())) return false;
+    if (this.bodies.some((x) => isInside(obj, x.obj))) return false; // (loosened meanwhile)
+    const b = this.loosen(obj);
+    if (!b) return false;
+    this.impulse(b.rb, J, p);
+    return true;
+  }
+
+  /** Shattered faces (impacts.js pieces) become loose pieces flying off with velocity v (m/s). */
+  addPieces(list, v, scene) {
+    if (!this.pieceGroup) { this.pieceGroup = new THREE.Group(); this.pieceGroup.name = 'Shattered pieces'; }
+    if (!this.pieceGroup.parent) scene.add(this.pieceGroup);
+    const density = settings.walkDensity || 500;
+    for (const p of list) {
+      const t = Math.min(0.03, Math.max(0.003, Math.sqrt(p.area) * 0.05)), n = p.normal, P = p.points, hull = new Float32Array(P.length * 2);
+      for (let i = 0; i < P.length; i += 3) {
+        hull.set([P[i] + n.x * t / 2, P[i + 1] + n.y * t / 2, P[i + 2] + n.z * t / 2], i * 2);
+        hull.set([P[i] - n.x * t / 2, P[i + 1] - n.y * t / 2, P[i + 2] - n.z * t / 2], i * 2 + 3);
+      }
+      const rb = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.centre.x, p.centre.y, p.centre.z).setCcdEnabled(true).setLinearDamping(0.1).setAngularDamping(0.3));
+      const desc = R.ColliderDesc.convexHull(hull) || R.ColliderDesc.ball(Math.max(0.01, Math.sqrt(p.area) / 2));
+      this.world.createCollider(desc.setMass(Math.max(0.005, p.area * t * density)).setFriction(0.6).setRestitution(0.15), rb);
+      const k = 0.15 + Math.random() * 0.25, jit = () => (Math.random() - 0.5) * 1.5;
+      rb.setLinvel({ x: v.x * k + jit(), y: v.y * k + jit() + 0.5, z: v.z * k + jit() }, true);
+      rb.setAngvel({ x: jit() * 6, y: jit() * 6, z: jit() * 6 }, true);
+      const mesh = new THREE.Mesh(p.geometry, p.material);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.position.copy(p.centre); mesh.updateMatrix();
+      Object.assign(mesh.userData, { shard: true, noCollide: true });
+      this.pieceGroup.add(mesh);
+      this.pieces.push({ mesh, rb });
+      this.pieceSet.add(rb.handle);
+    }
+    while (this.pieces.length > MAX_SHARDS) this.dropPiece(this.pieces[0]);
+    this.staticKey = null; // (the floor around them)
+  }
+
+  /** Take a piece away. */
+  dropPiece(pc) {
+    this.pieces.splice(this.pieces.indexOf(pc), 1);
+    this.pieceSet.delete(pc.rb.handle);
+    this.world?.removeRigidBody(pc.rb);
+    pc.mesh.removeFromParent(); pc.mesh.geometry.dispose();
+  }
 
   /** You (kg): a person whose eyes are at your eye height — height ≈ eye / 0.936, weight = 22 · height². */
   playerMass() {
@@ -78,6 +166,7 @@ export class WalkPhysics {
     if (settings.grabReach !== false && hit.distance > reach) { app.toast(`Too far to reach — come closer (${reach.toFixed(reach < 10 ? 1 : 0)} m), or turn off Grab only within reach in walk Settings`, '', 2000); return; }
     const pending = (this.held = { b: null, id, pos, dist: hit.distance, point: hit.point.clone(), up: false });
     let b = this.bodies.find((x) => x.obj === obj || isInside(obj, x.obj));
+    if (!b && hasSolid(obj)) { this.held = null; app.toast(`${obj.name || 'It'} is Solid — it stays where it is (Material → Behaviour)`, '', 1800); return; }
     if (!b) {
       if (this.bodies.some((x) => isInside(x.obj, obj))) { this.held = null; app.toast('Something inside it is loose already — grab that', '', 1400); return; }
       const under = this.underPlayer();
@@ -227,7 +316,7 @@ export class WalkPhysics {
   updateStatic() {
     const app = this.app, c = settings.collisions ? app.collider : null, gy = app.walkGroundY?.() ?? null;
     const now = new THREE.Box3();
-    for (const b of this.bodies) { const t = b.rb.translation(); now.expandByPoint(_p.set(t.x, t.y, t.z)); }
+    for (const b of [...this.bodies, ...this.pieces]) { const t = b.rb.translation(); now.expandByPoint(_p.set(t.x, t.y, t.z)); }
     const reach = Math.max(4 * (app.personScale || 1), ...this.bodies.map((b) => b.size * 2));
     const inside = this.region && this.region.containsBox(now.clone().expandByScalar(reach / 2));
     if (this.staticKey && this.staticKey[0] === c && this.staticKey[1] === gy && inside) return;
@@ -283,19 +372,20 @@ export class WalkPhysics {
 
   /** Each walking frame, after you moved: you against the loose things (pushing them), then the simulation. */
   step(dt, player, noclip) {
-    if (!this.bodies.length || !this.world || dt <= 0) return;
+    if (!(this.bodies.length || this.pieces.length) || !this.world || dt <= 0) return;
     const frameDt = dt;
     dt = Math.min(dt, 1 / 20);
     this.markSkip();
     this.reweigh();
     this.updateStatic();
     const w = this.world;
-    if (!noclip && this.feet0) {
+    if (!noclip && this.feet0 && this.bodies.length) {
       const col = this.playerCollider(player), f0 = this.feet0;
       col.setTranslation({ x: f0.x, y: f0.y + player.height / 2, z: f0.z });
       const want = { x: player.feet.x - f0.x, y: player.feet.y - f0.y, z: player.feet.z - f0.z };
       const held = this.held?.b?.rb;
-      this.cc.computeColliderMovement(col, want, R.QueryFilterFlags.EXCLUDE_FIXED, undefined, held ? (c) => c.parent() !== held : undefined); // (what you carry doesn't block you)
+      const shards = this.pieceSet;
+      this.cc.computeColliderMovement(col, want, R.QueryFilterFlags.EXCLUDE_FIXED, undefined, (c) => c.parent() !== held && !shards.has(c.parent()?.handle)); // (what you carry and shattered pieces don't block you)
       const got = this.cc.computedMovement();
       player.feet.set(f0.x + got.x, f0.y + got.y, f0.z + got.z);
       if (want.y < 0 && got.y > want.y + 1e-4) { player.velocity.y = 0; player.onGround = true; player.groundTime = 0; } // standing on one
@@ -309,6 +399,14 @@ export class WalkPhysics {
       const t = b.rb.translation();
       if (gy != null && t.y < gy - 200) this.backToStart(b); // fell out of the world
       if (!b.rb.isSleeping() || b.dirty) { this.sync(b); b.dirty = false; }
+      this.landing(b);
+    }
+    for (const pc of [...this.pieces]) {
+      const t = pc.rb.translation(), r = pc.rb.rotation();
+      if (gy != null && t.y < gy - 200) { this.dropPiece(pc); continue; }
+      if (pc.rb.isSleeping()) continue;
+      pc.mesh.matrix.compose(_p.set(t.x, t.y, t.z), _q.set(r.x, r.y, r.z, r.w), _one);
+      pc.mesh.matrixWorldNeedsUpdate = true;
     }
   }
 
@@ -321,7 +419,7 @@ export class WalkPhysics {
     const mp = this.playerMass(), seen = new Set();
     for (let i = 0, n = this.cc.numComputedCollisions(); i < n; i++) {
       const c = this.cc.computedCollision(i), rb = c?.collider?.parent();
-      if (!rb || !rb.isDynamic() || seen.has(rb.handle)) continue;
+      if (!rb || !rb.isDynamic() || seen.has(rb.handle) || this.pieceSet.has(rb.handle)) continue;
       seen.add(rb.handle);
       const nx = c.normal2.x, ny = c.normal2.y, nz = c.normal2.z, pt = c.witness2; // (from you into the thing; on its surface)
       if (ny < -0.6) { rb.applyImpulseAtPoint({ x: 0, y: -mp * G * dt, z: 0 }, pt, true); continue; } // you stand on it
@@ -334,6 +432,26 @@ export class WalkPhysics {
       const j = Math.min(GRIP * mp * G * dt, Math.max(0, vp - vb) * mb);
       if (j > 0) rb.applyImpulseAtPoint({ x: ux * j, y: 0, z: uz * j }, pt, true);
     }
+  }
+
+  /**
+   * A Bendable thing that stopped hard (fell, was thrown, hit a wall): it bends where it hit — its surface on the
+   * side it was moving to is pushed in, deeper the harder it landed (not while you carry it).
+   */
+  landing(b) {
+    const v = b.rb.linvel(), was = b.vel;
+    b.vel = { x: v.x, y: v.y, z: v.z };
+    if (!was || this.held?.b === b) return;
+    const dv = Math.hypot(v.x - was.x, v.y - was.y, v.z - was.z), sp = Math.hypot(was.x, was.y, was.z);
+    if (dv < BEND_AT || sp < BEND_AT) return;
+    if (!b.bendable) { b.bendable = []; b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && behaviourOfMesh(m) === 'bendable') b.bendable.push(m); }); }
+    if (!b.bendable.length) return;
+    const dir = new THREE.Vector3(was.x, was.y, was.z).normalize(), t = b.rb.translation();
+    const rc = new THREE.Raycaster(new THREE.Vector3(t.x, t.y, t.z).addScaledVector(dir, b.size * 1.5), dir.clone().negate(), 0, b.size * 3);
+    const hit = rc.intersectObjects(b.bendable, false)[0];
+    if (!hit) return;
+    const r = Math.min(b.size * 0.35, 0.6 * (this.app.personScale || 1)), depth = Math.min(r * 0.6, (dv - BEND_AT + 1) * 0.012 * r * 4);
+    this.impacts.dent(hit.object, hit.point, dir.negate(), depth, r);
   }
 
   /** Show the body where Rapier has it: its world matrix, then in its parent's space. */
@@ -365,6 +483,10 @@ export class WalkPhysics {
 
   /** Leaving walk mode (or another scene): everything back where it was, the walking collision with it again. */
   reset() {
+    this.app.gun?.reset();
+    if (this.impacts.restore()) this.app.scheduleColliderRebuild?.(); // shattered and dented meshes back as they were
+    for (const pc of [...this.pieces]) this.dropPiece(pc);
+    this.pieceGroup?.removeFromParent();
     if (!this.bodies.length && !this.world) return;
     const n = this.bodies.length;
     for (const b of this.bodies) {
