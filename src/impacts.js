@@ -15,6 +15,7 @@ export class Impacts {
     this.app = app;
     this.orig = new Map(); // mesh → the geometry it had before walk-mode hits
     this.ownPoints = new Set(); // meshes whose points are a copy (dented)
+    this.hidden = new Set();    // edge lines hidden on shattered shapes
     this.shattered = false;
   }
 
@@ -56,7 +57,10 @@ export class Impacts {
     const groups = new Map();
     if (list.length <= MAX_PIECES) list.forEach((f) => groups.set(f, [f]));
     else {
-      const cell = lr / 2.2;
+      const lo = new THREE.Vector3(Infinity, Infinity, Infinity), hi = lo.clone().negate();
+      for (const f of list) { _a.fromBufferAttribute(P, vi(f, 0)); lo.min(_a); hi.max(_a); }
+      const ext = Math.max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, 1e-6);
+      const cell = Math.min(lr / 2.2, ext / Math.sqrt(MAX_PIECES / 2)); // (about MAX_PIECES clumps, however big the patch)
       for (const f of list) {
         _a.fromBufferAttribute(P, vi(f, 0)); _b.fromBufferAttribute(P, vi(f, 1)); _c.fromBufferAttribute(P, vi(f, 2));
         _n.copy(_a).add(_b).add(_c).divideScalar(3);
@@ -113,6 +117,7 @@ export class Impacts {
     g.userData = keepKeys(g0.userData);
     g.computeBoundingSphere(); g.computeBoundingBox();
     mesh.geometry = g;
+    for (const c of mesh.children) if (c.userData.primWire && c.visible) { c.visible = false; this.hidden.add(c); } // (a shape's edge lines: of the whole shape)
     this.shattered = true;
     return pieces;
   }
@@ -143,6 +148,8 @@ export class Impacts {
   restore() {
     for (const [mesh, g] of this.orig) { if (mesh.geometry !== g) { mesh.geometry.dispose?.(); mesh.geometry = g; } }
     this.orig.clear(); this.ownPoints.clear();
+    for (const c of this.hidden) c.visible = true;
+    this.hidden.clear();
     const s = this.shattered;
     this.shattered = false;
     return s;

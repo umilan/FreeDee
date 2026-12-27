@@ -31,6 +31,7 @@ const SWING = 2.5;           // 1/s: how fast a carried thing's swinging dies do
 const KNOCK_MAX = 3;         // m (× person size): the Gun knocks loose only things smaller than this
 const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
+const BREAK_AT = 3;          // m/s: a Breakable thing that stops faster than this shatters where it hit (all of it from 3 × this: a fall of ~4 m)
 const _ray = new THREE.Ray(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1);
 
 let R = null; // the Rapier module, once loaded
@@ -450,19 +451,47 @@ export class WalkPhysics {
    * side it was moving to is pushed in, deeper the harder it landed (not while you carry it).
    */
   landing(b) {
+    if (b.gone) return;
     const v = b.rb.linvel(), was = b.vel;
     b.vel = { x: v.x, y: v.y, z: v.z };
     if (!was || this.held?.b === b) return;
     const dv = Math.hypot(v.x - was.x, v.y - was.y, v.z - was.z), sp = Math.hypot(was.x, was.y, was.z);
-    if (dv < BEND_AT || sp < BEND_AT) return;
-    if (!b.bendable) { b.bendable = []; b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && behaviourOfMesh(m) === 'bendable') b.bendable.push(m); }); }
-    if (!b.bendable.length) return;
+    if (!b.bendable) {
+      b.bendable = []; b.breakable = [];
+      b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart) { const k = behaviourOfMesh(m); if (k === 'bendable') b.bendable.push(m); if (k === 'breakable') b.breakable.push(m); } });
+    }
+    if (b.breakable.length && dv >= BREAK_AT && sp >= BREAK_AT) this.breakOnLanding(b, was, dv);
+    if (dv < BEND_AT || sp < BEND_AT || !b.bendable.length) return;
     const dir = new THREE.Vector3(was.x, was.y, was.z).normalize(), t = b.rb.translation();
     const rc = new THREE.Raycaster(new THREE.Vector3(t.x, t.y, t.z).addScaledVector(dir, b.size * 1.5), dir.clone().negate(), 0, b.size * 3);
     const hit = rc.intersectObjects(b.bendable, false)[0];
     if (!hit) return;
     const r = Math.min(b.size * 0.35, 0.6 * (this.app.personScale || 1)), depth = Math.min(r * 0.6, (dv - BEND_AT + 1) * 0.012 * r * 4);
     this.impacts.dent(hit.object, hit.point, dir.negate(), depth, r);
+  }
+
+  /**
+   * A Breakable thing that landed hard (fell on the ground, was thrown at a wall): the faces where it hit shatter
+   * into loose pieces — a wider patch the harder it landed; from 3 × BREAK_AT all of it. When nothing of it is left
+   * it stops being a body (it comes back when you leave walk mode, like everything).
+   */
+  breakOnLanding(b, was, dv) {
+    const s = this.app.personScale || 1, dir = new THREE.Vector3(was.x, was.y, was.z).normalize(), t = b.rb.translation();
+    const all = dv >= BREAK_AT * 3, r = all ? b.size * 2 : Math.min(b.size, 0.2 * s * Math.pow(dv / BREAK_AT, 1.5));
+    const rc = new THREE.Raycaster(new THREE.Vector3(t.x, t.y, t.z).addScaledVector(dir, b.size * 1.5), dir.clone().negate(), 0, b.size * 3);
+    const hit = rc.intersectObjects(b.breakable, false)[0];
+    if (!hit && !all) return;
+    const splash = dir.clone().multiplyScalar(-Math.hypot(was.x, was.y, was.z) * 0.6); // (bouncing back off what it hit)
+    const scene = this.app.viewer.scene;
+    for (const m of all ? b.breakable : [hit.object]) {
+      const at = hit && hit.object === m ? hit : { point: new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3()), faceIndex: 0 };
+      const pieces = this.impacts.shatter(m, at.faceIndex, at.point, r);
+      if (pieces.length) this.addPieces(pieces, splash, scene);
+    }
+    // nothing left to draw: the body goes (its shape would still bump into things)
+    let left = 0;
+    b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && m.geometry?.index) left += m.geometry.index.count; else if (m.isMesh && !m.userData.lookPart) left += m.geometry?.attributes?.position?.count || 0; });
+    if (!left) { b.gone = true; b.rb.setEnabled(false); }
   }
 
   /** Show the body where Rapier has it: its world matrix, then in its parent's space. */
