@@ -19,7 +19,7 @@ const API = 'https://api.fontsource.org/v1/fonts';
 export const FONTS = ['roboto', 'inter', 'open-sans', 'montserrat', 'poppins', 'lato', 'oswald', 'raleway', 'nunito', 'rubik', 'work-sans', 'space-grotesk',
   'bebas-neue', 'anton', 'archivo-black', 'playfair-display', 'merriweather', 'roboto-slab', 'pt-serif', 'dm-serif-display', 'abril-fatface',
   'roboto-mono', 'jetbrains-mono', 'press-start-2p', 'orbitron', 'righteous', 'lobster', 'pacifico', 'dancing-script', 'caveat', 'permanent-marker'];
-export const TEXT_DEFAULTS = { text: 'Text', font: 'roboto', weight: 700, italic: false, size: 0.3, align: 'center', spacing: 0, line: 1.2, depth: 0.05, bevel: 0, decal: false };
+export const TEXT_DEFAULTS = { text: '3D text example', font: 'roboto', weight: 700, italic: false, size: 0.3, align: 'center', spacing: 0, line: 1.2, depth: 0.05, bevel: 0, decal: false };
 const MATS = new WeakMap(), PLATE_MATS = new WeakMap(), ADD_OPS = new WeakMap(); // (+ its Add step: renamed with it)
 // (text mesh → its own material · its decal picture's material)
 const pretty = (id) => id.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
@@ -281,7 +281,7 @@ export class TextTool {
     const tg = app.addTarget();
     if (!tg) return;
     const { e, parent } = tg;
-    const m = makeText({ ...TEXT_DEFAULTS, ...(settings.textLast || {}), text: 'Text', decal: false });
+    const m = makeText({ ...TEXT_DEFAULTS, ...(settings.textLast || {}), text: TEXT_DEFAULTS.text, decal: false });
     const taken = new Set(parent.children.map((c) => c.name));
     if (taken.has(m.name)) { let n = 2; while (taken.has(`${m.name} ${n}`)) n++; m.name = `${m.name} ${n}`; }
     parent.updateWorldMatrix(true, false);
@@ -303,8 +303,7 @@ export class TextTool {
     put();
     const undo = () => { take(); app.toast('Undone: Add text', '', 900); return () => { put(); return undo; }; };
     app.pushUndo({ undo });
-    app.toast('Text added — type it in the panel (Text) · face-place it with the gizmo\'s dot', '', 2400);
-    setTimeout(() => { const t = document.querySelector('[data-txt=text]'); t?.focus(); t?.select(); }, 60);
+    app.toast('Text added — change it in the panel (Text) · face-place it with the gizmo\'s dot', '', 2400);
   }
 
   /** The one selected text, or null. */
@@ -373,12 +372,12 @@ export class TextTool {
     const app = this.app, cur = () => textParams(m.userData.text);
     const ta = el.querySelector('[data-txt=text]');
     if (ta) {
-      ta.addEventListener('keydown', (e) => e.stopPropagation()); // (typing is not shortcuts)
+      ta.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') ta.blur(); }); // (typing is not shortcuts; Esc: back to them)
       ta.addEventListener('input', () => { ta.rows = Math.min(6, Math.max(2, ta.value.split('\n').length)); this.set(m, { ...cur(), text: ta.value }, 'Text', true); });
       ta.addEventListener('change', () => {
         this.set(m, { ...cur(), text: ta.value }, 'Text');
         const first = ta.value.split('\n')[0].slice(0, 24).trim();
-        if (first && /^Text( \d+)?$/.test(m.name)) { m.name = first; const op = ADD_OPS.get(m); if (op) op.name = first; app.session.saveState(); app.tree.render(); } // (named after what it says, until renamed)
+        if (first && /^(Text|3D text example)( \d+)?$/.test(m.name)) { m.name = first; const op = ADD_OPS.get(m); if (op) op.name = first; app.session.saveState(); app.tree.render(); } // (named after what it says, until renamed)
       });
     }
     const font = el.querySelector('[data-txt=font]');
