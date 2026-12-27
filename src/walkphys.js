@@ -31,8 +31,8 @@ const SWING = 2.5;           // 1/s: how fast a carried thing's swinging dies do
 const KNOCK_MAX = 3;         // m (× person size): the Gun knocks loose only things smaller than this
 const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
-const PIECE_LIFE = 5;          // s: shattered pieces are removed this long after they break off
-const PIECE_FADE = 0.5;        // s: shrinking away before that
+const PIECE_LIFE = 0.5;        // s: shattered pieces are removed this long after they break off
+const PIECE_FADE = 0.2;        // s: shrinking away before that
 const HIT_DETACH_AT = 1.5;    // m/s: a loose thing that stops faster than this knocks off the Detachable parts it hit
 const DETACH_AT = 3;         // m/s: Detachable parts come off a thing that stops faster than this
 const BREAK_AT = 3;          // m/s: a Breakable thing that stops faster than this shatters where it hit (all of it from 3 × this: a fall of ~4 m)
@@ -508,7 +508,7 @@ export class WalkPhysics {
     for (const pc of [...this.pieces]) {
       const t = pc.rb.translation(), r = pc.rb.rotation(), age = (now - pc.born) / 1000;
       if ((gy != null && t.y < gy - 200) || age >= PIECE_LIFE) { this.dropPiece(pc); continue; } // (gone after PIECE_LIFE s: less to simulate and draw)
-      const fade = age > PIECE_LIFE - PIECE_FADE ? (PIECE_LIFE - age) / PIECE_FADE : 1; // shrinks away in its last half second
+      const fade = age > PIECE_LIFE - PIECE_FADE ? (PIECE_LIFE - age) / PIECE_FADE : 1; // shrinks away in its last PIECE_FADE s
       if (pc.rb.isSleeping() && fade === 1) continue;
       pc.mesh.matrix.compose(_p.set(t.x, t.y, t.z), _q.set(r.x, r.y, r.z, r.w), fade === 1 ? _one : _sc.setScalar(Math.max(0.01, fade)));
       pc.mesh.matrixWorldNeedsUpdate = true;
