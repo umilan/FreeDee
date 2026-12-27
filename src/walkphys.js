@@ -36,8 +36,10 @@ const FLOOR_EVERY = 1;        // s: …or this long after it started at the late
 const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
 const GROUND_HALF = 50;        // m: half the ground plate's thickness (very hard: nothing passes through)
-export const PIECE_LIFE = 0.5; // (Gun balls too: gun.js)        // s: shattered pieces are removed this long after they break off
-export const PIECE_FADE = 0.2;        // s: shrinking away before that
+/** s: shattered pieces (and Gun balls after their first hit: gun.js) are removed this long after — Settings → Walk. */
+export const pieceLife = () => Math.min(10, Math.max(0.1, +settings.pieceLife || 0.5));
+/** s: they shrink away in the last this much of it. */
+export const pieceFade = () => Math.min(0.2, pieceLife() * 0.4);
 const HIT_BREAK_AT = 2.5;     // m/s: a loose thing that stops faster than this shatters the Breakable things it hit
 const CRUSH_KG = 150;         // kg (× person size³): a thing this heavy resting on a Breakable thing crushes it, bit by bit
 const CRUSH_EVERY = 0.3;
@@ -696,8 +698,9 @@ export class WalkPhysics {
     for (const pc of [...this.pieces]) {
       const t = pc.rb.translation(), r = pc.rb.rotation(), age = (now - pc.born) / 1000;
       if (gy != null && t.y < gy - 0.02) { const v = pc.rb.linvel(); pc.rb.setTranslation({ x: t.x, y: gy + 0.02, z: t.z }, true); pc.rb.setLinvel({ x: v.x, y: Math.abs(v.y) * 0.1, z: v.z }, true); } // (the ground plate holds pieces too)
-      if (age >= PIECE_LIFE) { this.dropPiece(pc); continue; } // (gone after PIECE_LIFE s: less to simulate and draw)
-      const fade = age > PIECE_LIFE - PIECE_FADE ? (PIECE_LIFE - age) / PIECE_FADE : 1; // shrinks away in its last PIECE_FADE s
+      const life = pieceLife(), fd = pieceFade();
+      if (age >= life) { this.dropPiece(pc); continue; } // (gone after pieceLife s: less to simulate and draw)
+      const fade = age > life - fd ? (life - age) / fd : 1; // shrinks away in its last pieceFade s
       if (pc.rb.isSleeping() && fade === 1) continue;
       pc.mesh.matrix.compose(_p.set(t.x, t.y, t.z), _q.set(r.x, r.y, r.z, r.w), fade === 1 ? _one : _sc.setScalar(Math.max(0.01, fade)));
       pc.mesh.matrixWorldNeedsUpdate = true;

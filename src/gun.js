@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { settings } from './settings.js';
 import { firstHit, objectForFace } from './physics.js';
-import { PIECE_LIFE, PIECE_FADE } from './walkphys.js';
+import { pieceLife, pieceFade } from './walkphys.js';
 import { behaviourOfMesh, isDetachable } from './behave.js';
 
 const SPEED = 40;         // m/s: a ball leaving the gun
@@ -20,7 +20,7 @@ const MASS = 0.25;        // kg: a ball (what it pushes with: MASS × speed)
 const RATE = 0.14;        // s between balls while the button is held
 const BOUNCE = 0.35;      // the share of its speed a ball keeps bouncing off (across the surface: 0.8)
 const FLY_MAX = 3;        // s: a ball that hits nothing (into the sky) goes after this
-// (a ball that hit something goes PIECE_LIFE s later, shrinking in the last PIECE_FADE s — as shattered pieces do)
+// (a ball that hit something goes pieceLife() s later (Settings → Walk), shrinking at the end — as shattered pieces do)
 const MAX_BALLS = 80;
 const SHATTER_R = 0.18;   // m (× person size): the faces this close to the hit come off
 const DENT_R = 0.16;      // m (× person size): how wide a dent is
@@ -101,8 +101,9 @@ export class WalkGun {
   move(b, dt) {
     b.age += dt;
     if (b.hit != null) b.hit += dt;
-    if ((b.hit ?? 0) >= PIECE_LIFE || b.age >= FLY_MAX) { this.remove(b); return; } // gone: half a second after it hit (as shattered pieces), or flown off
-    if (b.hit > PIECE_LIFE - PIECE_FADE) b.mesh.scale.setScalar(b.r * Math.max(0.01, (PIECE_LIFE - b.hit) / PIECE_FADE));
+    const life = pieceLife(), fd = pieceFade();
+    if ((b.hit ?? 0) >= life || b.age >= FLY_MAX) { this.remove(b); return; } // gone: half a second after it hit (as shattered pieces), or flown off
+    if (b.hit > life - fd) b.mesh.scale.setScalar(b.r * Math.max(0.01, (life - b.hit) / fd));
     if (b.still) return;
     const p = b.mesh.position;
     let left = dt;
