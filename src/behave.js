@@ -1,5 +1,6 @@
 // Material behaviour: what a material does in walk mode — Bendable (the Gun dents it, a drop bends it where it
-// lands), Breakable (the Gun shatters it into loose faces), Solid (fixed: Grab and the Gun can't move it); none:
+// lands), Breakable (the Gun shatters it into loose faces), Solid (fixed: Grab and the Gun can't move it),
+// Detachable (Grab and the Gun take just that part, off its group and its place, not the whole layer); none:
 // an ordinary thing (Grab carries it, the Gun knocks it loose). Set in the Material section (the row under the
 // material field) or by dragging rows of the Materials tab into its folders. Kept on the meshes that use the
 // material (userData.behave, saved with the looks: looks.js), one ⌘Z (recordMaterial). A see-through material
@@ -10,6 +11,7 @@ export const BEHAVIOURS = [
   ['bendable', 'Bendable', 'Bendable — bends and dents (metal sheets, plastic, rubber)'],
   ['breakable', 'Breakable', 'Breakable — breaks into pieces (glass, ceramics, thin wood)'],
   ['solid', 'Solid', 'Solid — stays as it is (stone, concrete, thick steel)'],
+  ['detachable', 'Detachable', 'Detachable — comes off: Grab and the Gun take just this part, off its group and its place (a handle, a wheel, a lamp shade)'],
 ];
 export const isBehaviour = (b) => BEHAVIOURS.some(([id]) => id === b);
 
