@@ -51,7 +51,7 @@ export class LayerMenu {
     btn = app.tree.list.querySelector(`.tnode[data-id="${o.id}"] .tmore`) || btn; // the list was drawn again
     const items = [
       { id: 'rename', label: 'Rename', ic: 'pen', key: '⌘R', off: k === 'measure' || k === 'note' },
-      { id: 'duplicate', label: 'Duplicate', ic: 'models', key: '⌘D', off: !app.dupParts([o]).length },
+      { id: 'duplicate', label: 'Duplicate', ic: 'models', key: '⌘D', off: !app.dupParts([o]).length && !app.dupModels([o]).length },
       { id: 'reset', label: k === 'model' ? 'Reset units & scale' : 'Reset position, rotation & scale', ic: 'reset', off: !this.canReset(o) },
       { id: 'info', label: 'Info', ic: 'help', key: '' },
       { sep: true },

@@ -57,6 +57,11 @@ export class MeshSave {
     this.timer = 0;
   }
 
+  /** A copy of a whole model (Duplicate): its edited meshes get keys of their own, written at the next save. */
+  forkKeys(entry) {
+    entry.inner.traverse((o) => { const g = o.geometry; if (o.isMesh && g?.userData.saveKey) { delete g.userData.saveKey; saved.delete(g); } });
+  }
+
   /** The { path, key } list of an entry's edited meshes, for the session state; their changed shapes get written. */
   list(entry) {
     const out = [], src = entry.source?.id ?? 'x';

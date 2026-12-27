@@ -16,6 +16,11 @@ export class PaintSave {
     this.timer = 0;
   }
 
+  /** A copy of a whole model (Duplicate): its paint gets keys of its own, written at the next save. */
+  forkKeys(entry) {
+    entry.inner.traverse((o) => { const g = o.geometry; if (o.isMesh && g?.userData.paintKey) { delete g.userData.paintKey; saved.delete(g); } });
+  }
+
   /** The { path, key } list of an entry's painted meshes, for the session state; changed paint gets written. */
   list(entry) {
     const out = [], src = entry.source?.id ?? 'x';

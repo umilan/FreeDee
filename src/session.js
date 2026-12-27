@@ -242,7 +242,14 @@ export class Session {
     this.saveState();
   }
 
-  async saveSources() {
+  /** Store what is open (one save at a time: an older one's clean-up must not drop a newer one's files). */
+  saveSources() {
+    const run = () => this.saveSourcesNow();
+    this._srcChain = (this._srcChain || Promise.resolve()).then(run, run);
+    return this._srcChain;
+  }
+
+  async saveSourcesNow() {
     if (this.restoring) return;
     const entries = this.app.models.entries;
     const sources = entries.map((e) => e.source).filter(Boolean);
@@ -310,13 +317,18 @@ export class Session {
     this._stTimer = setTimeout(() => this.saveStateNow(), 300);
   }
 
+  /** One model's state as the session keeps it (also what a duplicate of the whole model starts from). */
+  entryState(e) {
+    return {
+      id: e.source?.id, mpu: e.mpu, userScale: e.userScale, upAxis: e.upAxis,
+      name: e.name, flat: !!e.flat, place: e.place?.toArray(), visible: e.wrapper.visible, hidden: hiddenPaths(e), locked: lockedPaths(e), fileLocked: !!e.wrapper.userData.locked, deleted: e.deleted || [], moved: movedPaths(e), measures: this.app.measure.serialize(e), notes: this.app.annotate?.serialize(e) || [], looks: serializeLooks(e), geos: this.app.meshSave?.list(e) || [], paints: this.app.paintSave?.list(e) || [], texs: this.app.texSave?.list(e) || [],
+    };
+  }
+
   saveStateNow() {
     if (this.restoring || !settings.restoreLast) return;
     if (!this.app.models.entries.length) return; // keep the last models' adjustments for Reopen
-    const walkPhys = this.app.walkPhys, all = () => this.app.models.entries.map((e) => ({
-      id: e.source?.id, mpu: e.mpu, userScale: e.userScale, upAxis: e.upAxis,
-      name: e.name, flat: !!e.flat, place: e.place?.toArray(), visible: e.wrapper.visible, hidden: hiddenPaths(e), locked: lockedPaths(e), fileLocked: !!e.wrapper.userData.locked, deleted: e.deleted || [], moved: movedPaths(e), measures: this.app.measure.serialize(e), notes: this.app.annotate?.serialize(e) || [], looks: serializeLooks(e), geos: this.app.meshSave?.list(e) || [], paints: this.app.paintSave?.list(e) || [], texs: this.app.texSave?.list(e) || [],
-    }));
+    const walkPhys = this.app.walkPhys, all = () => this.app.models.entries.map((e) => this.entryState(e));
     const entries = walkPhys ? walkPhys.atRest(all) : all(); // (loose things of walk mode's Grab: saved where they belong)
     const prev = this.readState();
     const project = this.app.projectTree?.() || [];

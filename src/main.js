@@ -2110,7 +2110,7 @@ class App {
       + item('isolate', 'filter', 'Isolate', '⇧A') + item('showall', 'eye', 'Show all layers', '')
       + (() => { const locked = sel.every((x) => x.userData.locked); return item('lock', locked ? 'unlock' : 'lock', locked ? 'Unlock' : 'Lock', '⇧⌘L', sel.some((x) => !x.userData.measure)); })()
       + '<div class="menu-sep"></div>'
-      + item('duplicate', 'plus', 'Duplicate', '⌘D', this.dupParts(sel).length && !this.meshEdit)
+      + item('duplicate', 'plus', 'Duplicate', '⌘D', (this.dupParts(sel).length || this.dupModels(sel).length) && !this.meshEdit)
       + item('group', 'group', 'Group', '⌘G', !this.meshEdit && (this.movableLayers(sel).length || this.topItems(sel).length))
       + item('ungroup', 'ungroup', 'Ungroup', '⇧⌘G', !this.meshEdit && sel.some((x) => this.canUngroup(x)))
       + '<div class="menu-sep"></div>'
@@ -3462,6 +3462,45 @@ class App {
     this.toast(`${what} deleted${parts.length || notes.length ? ' — ⌘Z to undo' : ''}`, '', 1600);
   }
 
+  /** The selected whole models (their file rows) that can be duplicated: opened again from their source. */
+  dupModels(sel) {
+    return this.models.entries.filter((e) => e.source && sel.some((o) => o === e.wrapper || o === e.orient || o === e.inner)
+      && (e.source.kind !== 'files' || e.source.files?.length));
+  }
+
+  /**
+   * Duplicate whole models: each is opened again from its source (the file, URL, demo or scene it came from) and
+   * gets the original's state as it is now — moved, hidden, deleted and edited layers, paint, textures, measures —
+   * at the same place, named "… copy". The copies get selected. One ⌘Z; kept with the session.
+   */
+  async duplicateModels(list) {
+    if (this.meshEdit) this.exitMeshEdit();
+    const made = [];
+    for (const e of list) {
+      const src = e.source, id = newSourceId();
+      const state = { ...this.session.entryState(e), name: `${e.name} copy` };
+      delete state.place; // (it goes beside the original, not on top of it)
+      const before = new Set(this.models.entries), opts = { keep: true, quiet: true, state };
+      if (src.kind === 'files') await this.loadFiles(src.files, { ...opts, source: { kind: 'files', id, files: src.files, name: `${src.name} copy` } });
+      else if (src.kind === 'url') await this.loadUrls([src.url], { ...opts, source: { kind: 'url', id, url: src.url, name: `${src.name} copy` } });
+      else if (src.kind === 'demo') await this.loadDemo({ ...opts, source: { kind: 'demo', id, name: `${src.name} copy` } });
+      else if (src.kind === 'scene') await this.newScene({ ...opts, source: { kind: 'scene', id, name: `${src.name} copy`, ...(src.bare ? { bare: true } : {}) } });
+      const ne = this.models.entries.find((x) => !before.has(x));
+      if (!ne) continue;
+      this.meshSave.forkKeys(ne); this.paintSave.forkKeys(ne); // (editing the copy must not change the original's saved shapes)
+      made.push(ne);
+    }
+    if (!made.length) { this.toast('Couldn\'t duplicate it (its file is no longer here — open it again)', 'warn', 2400); return; }
+    const sel = (es) => this.tree.setSelection(es.map((e) => e.wrapper), es[0]?.wrapper || null);
+    const out = () => { for (const e of made) this.models.detach(e); sel(list); this.rebuildCollider(false); this.updateHud(); this.tree.render(); this.renderDesign(); };
+    const back = () => { made.forEach((e) => this.models.reattach(e, this.models.entries.length)); sel(made); this.rebuildCollider(false); this.updateHud(); this.tree.render(); this.renderDesign(); };
+    sel(made);
+    this.session.saveSources(); this.session.saveState();
+    this.toast(`Duplicated ${made.length === 1 ? made[0].name.replace(/ copy$/, '') : `${made.length} models`} — ⌘Z undoes`, '', 1800);
+    const undo = () => { out(); this.toast('Undone: Duplicate', '', 1000); return () => { back(); this.toast('Redone: Duplicate', '', 1000); return undo; }; };
+    this.pushUndo({ undo, drop: () => { for (const e of made) if (!this.models.entries.includes(e)) { this.models.entries.push(e); this.models.remove(e); } } });
+  }
+
   /** The selected layers a duplicate can be made of: not whole models, dimension lines or layers inside another selected one. */
   dupParts(sel) {
     return sel.filter((o) => !o.userData.measure && !o.userData.entry && this.models.entryOf(o) && o !== this.models.entryOf(o).inner
@@ -3474,6 +3513,7 @@ class App {
    */
   duplicateSelected({ quiet = false } = {}) {
     const parts = this.dupParts(this.tree.selection);
+    if (!parts.length && !quiet && this.dupModels(this.tree.selection).length) { this.duplicateModels(this.dupModels(this.tree.selection)); return null; } // whole models
     if (!parts.length) { this.toast(this.tree.selection.length ? 'Whole models and dimension lines can\'t be duplicated' : 'Select layers to duplicate them (⌘D)', '', 1800); return; }
     const made = []; // { c, parent, index, e, op }
     for (const o of parts) {
