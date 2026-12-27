@@ -1480,6 +1480,7 @@ class App {
       <div class="row"><label for="w-colBudget" title="Above this many thousand triangles, small dense parts (bolts, handles, details up to 3 m) collide as their boxes, so collision builds faster. Floors and walls stay exact; pointing and measuring always use the real triangles. 0 = always exact.">Collision budget</label>
         ${this.sliderField('w-colBudget', { min: 0, max: 3000, step: 50, value: Math.round((settings.collisionBudget ?? DEFAULTS.collisionBudget) / 1000), def: DEFAULTS.collisionBudget / 1000, unit: 'k' })}</div>
       ${sset('walkDensity', '<span title="What everything weighs for Grab (4): one material for all — wood ≈ 500, water 1000, concrete ≈ 2400, steel ≈ 7850 kg/m³. Weight = volume × this; you push light things, heavy ones stop you.">Material density</span>', 50, 8000, 50, 'kg/m³')}
+      ${sset('gunPower', '<span title="Gun (5): how hard a ball hits — its push, how deep (and, less, how wide) it dents, how wide it shatters. 1× is the usual; up to 20×">Gun impact</span>', 0.1, 20, 0.1, '×')}
       ${scheck('gunKnocks', `<span title="Gun (5): a ball knocks an ordinary thing (no material behaviour, smaller than 3 m × person size, not what you stand on) loose and pushes it. Off: only Breakable / Bendable things and loose things answer.">Gun knocks things loose</span>`)}
       ${scheck('grabReach', `<span title="Grab (4) takes only things within 5 m × person size. Off: anything you can point at, however far.">Grab only within reach</span>`)}
       <div class="divider"></div>

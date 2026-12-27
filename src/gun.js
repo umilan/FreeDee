@@ -164,20 +164,23 @@ export class WalkGun {
   async impact(hit, v) {
     const app = this.app, phys = app.walkPhys, m = hit.object;
     if (!m?.isMesh) return;
-    const J = v.clone().multiplyScalar(MASS), s = this.scale;
+    // Settings → Walk → Physics → Gun impact (×): the push, the dent's depth, and (by its square root) the dent's
+    // and the shattered patch's width and how fast pieces fly
+    const P = THREE.MathUtils.clamp(settings.gunPower ?? 1, 0.1, 20), wide = Math.sqrt(P);
+    const J = v.clone().multiplyScalar(MASS * P), s = this.scale;
     const loose = phys.looseOf(m);
     if (loose?.piece) { phys.impulse(loose.piece.rb, J, hit.point); return; }
     const beh = behaviourOfMesh(m), det = isDetachable(m);
     if (beh === 'solid') return;
     if (beh === 'breakable' && hit.faceIndex >= 0) {
       if (!(await phys.ready())) return;
-      const pieces = phys.impacts.shatter(m, hit.faceIndex, hit.point, SHATTER_R * s);
-      if (pieces.length) { phys.addPieces(pieces, v, app.viewer.scene); if (!loose) app.scheduleColliderRebuild?.(); }
+      const pieces = phys.impacts.shatter(m, hit.faceIndex, hit.point, SHATTER_R * s * wide);
+      if (pieces.length) { phys.addPieces(pieces, v.clone().multiplyScalar(wide), app.viewer.scene); if (!loose) app.scheduleColliderRebuild?.(); }
       if (!det) return;
     }
     if (beh === 'bendable') {
       const k = Math.min(1, v.length() / SPEED);
-      phys.impacts.dent(m, hit.point, v.clone().normalize(), DENT_DEPTH * s * k, DENT_R * s);
+      phys.impacts.dent(m, hit.point, v.clone().normalize(), Math.min(DENT_DEPTH * s * k * P, DENT_R * s * wide * 0.9), DENT_R * s * wide);
       if (!det) { if (loose) phys.impulse(loose.b.rb, J, hit.point); return; }
     }
     if (det) { // it comes off whatever it is part of (always, whatever its size) — after its dent or broken faces
