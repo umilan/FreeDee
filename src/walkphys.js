@@ -152,7 +152,13 @@ export class WalkPhysics {
       this.detList = [];
       for (const e of this.app.models.entries) e.inner?.traverse((m) => { if (m.isMesh && !m.userData.lookPart && m.visible !== false && isDetachable(m)) this.detList.push(m); });
     }
-    return this.detList.filter((m) => !this.bodies.some((x) => isInside(m, x.obj)) && !this.knocking?.has(m));
+    if (!this.detList.length) return this.detList;
+    const key = `${this.bodies.length}|${this.knocking?.size || 0}`; // (what is in place changes only when bodies come or go)
+    if (this.detKey !== key || this.detFree?.src !== this.detList) {
+      this.detFree = this.detList.filter((m) => !this.bodies.some((x) => isInside(m, x.obj)) && !this.knocking?.has(m));
+      this.detFree.src = this.detList; this.detKey = key;
+    }
+    return this.detFree;
   }
 
   /** Knock Detachable part m off where it is (a hit from a loose thing or from you): at p, velocity v (m/s) given to it. */
@@ -189,6 +195,12 @@ export class WalkPhysics {
    */
   touches(player, want, dt) {
     if (!want || dt <= 0) return;
+    // every 3rd frame, with the move of the 3 (cheaper; still within a hand's width at walking speed)
+    const acc = (this.touchAcc ||= { x: 0, z: 0, dt: 0, n: 0 });
+    acc.x += want.x; acc.z += want.z; acc.dt += dt;
+    if (++acc.n < 3) return;
+    want = { x: acc.x, z: acc.z }; dt = acc.dt;
+    acc.x = acc.z = acc.dt = acc.n = 0;
     const h = Math.hypot(want.x, want.z);
     if (h < 1e-5) return;
     const list = this.fixedDetachables();

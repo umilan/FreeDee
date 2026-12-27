@@ -24,6 +24,7 @@ export class Viewer {
     renderer.toneMapping = THREE.NeutralToneMapping;
     container.appendChild(renderer.domElement);
     renderer.domElement.tabIndex = 0;
+    renderer.info.autoReset = false; // (counted over the whole frame — AO and overlays too — for the readout: perf.js)
     this.renderer = renderer;
 
     this.scene = new THREE.Scene();
@@ -345,6 +346,7 @@ export class Viewer {
     for (const fn of this.updaters) fn(dt);
     if (this.ortho) this.applyOrtho();
     if (this.lateUpdaters.length) { this.camera.updateMatrixWorld(); for (const fn of this.lateUpdaters) fn(dt); }
+    this.renderer.info.reset();
     this.outliner?.render();
     if (settings.ao && this.composer && !this.ortho) this.renderAO(dt); // (AO expects perspective)
     else this.renderer.render(this.scene, this.camera);

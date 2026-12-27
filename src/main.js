@@ -9,6 +9,7 @@ import { LibraryHub } from './libhub.js';
 import { behaviourRowHtml, bindBehaviourRow, isDetachable } from './behave.js';
 import { WalkGun } from './gun.js';
 import { installKeyGuard } from './keyguard.js';
+import { Perf } from './perf.js';
 import { makeShaper } from './faceshaper.js';
 import { duplicateNode } from './duplicate.js';
 import { LIB, libSource, libSwatch } from './matlib.js';
@@ -270,6 +271,7 @@ class App {
     this.meshSave = new MeshSave(this); // mesh edits kept with the session
     setSvgChooser((name) => { this.input.exitLock?.(); return askSvg(name); }, () => !!this.session?.restoring); // opening an .svg: Shapes or Decal (a reload: as it came in)
     this.walkPhys = new WalkPhysics(this); // walk mode's Grab: carry things, loose things fall and get pushed (back in place after the walk)
+    this.perf = new Perf(this); // adaptive resolution + the FPS readout (perf.js)
     installKeyGuard(this); // ⌘W / ⌘Q and friends kept from closing the tab (Settings → App → Loading)
     this.gun = new WalkGun(this); // walk mode's Gun (5): balls that shatter, dent or knock things by their material's behaviour
     this.texSave = new TexSave(this); // textures chosen with Replace texture (GIFs too) kept with the session
@@ -1706,7 +1708,8 @@ class App {
     rows.push(slider('editFacing', 'Facing contrast', 0, 200, 5, '%').replace('<div class="row"', '<div class="row sub" title="Faces and lines turned to you show stronger; past 100 % what is turned away fades out — at 200 % it is gone"')); // under Mesh edit: surfaces
     rows.push('<div class="divider"></div><div class="section-title">Performance</div>');
     rows.push(check('playAnimations', 'Play animations'));
-    rows.push(check('showFps', 'Show FPS'));
+    rows.push(check('showFps', '<span title="fps · draw calls · triangles · resolution (pixel ratio) · loose bodies and pieces · physics time per frame">Show FPS and performance</span>'));
+    rows.push(check('adaptiveRes', '<span title="When frames get slow (under 45 fps), the view draws at a lower resolution — down to half the screen\'s — and goes back up when they are quick again">Adaptive resolution</span>'));
     rows.push('<div class="divider"></div><div class="section-title">Selection &amp; hover</div>');
     rows.push(slider('outlineWidth', 'Outline of the selection / hover', 1, 12, 1, 'px'));
     rows.push(check('outlineStripes', 'Moving stripes on the outline'));
@@ -5221,7 +5224,8 @@ class App {
       }
     } else { this._spaceT = 0; this._tempFly = false; }
     this.models.update(dt);
-    if (settings.showFps) $('#fps').textContent = `${this.viewer.fps} fps`;
+    this.perf.update();
+    if (settings.showFps) $('#fps').textContent = this.perf.readout(this.viewer.fps);
     this.measure.update();
     this.annotate.update();
     this.pointSnap.update();
@@ -5354,7 +5358,9 @@ class App {
         jump: jump && i === 0, jumpHeight: settings.jumpHeight * this.personScale,
       });
     }
+    const t0 = performance.now();
     this.walkPhys.step(dt, this.player, this.mode.noclip || (flying && intent.sprint)); // loose things (Grab): carried, fall, tip, get pushed
+    this.perf.physics(performance.now() - t0);
     if (!this.mode.noclip && !flying) this.walkPhys.touches(this.player, move, dt); // walking into a Detachable part knocks it off
     this.gun.update(dt); // the Gun's balls fly
     if (this._drop && this.player.onGround) this._drop = null; // landed on the floor below
