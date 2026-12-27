@@ -298,6 +298,7 @@ class App {
       if (k === 'editSurface' && this.meshEdit) { this.setEditNormals(false); this.setEditNormals(true); } // the edited mesh's surfaces in the new style
       if (k === 'gridAlignModel' || k === 'isoLocal') this.onIsolationChanged();
       if (k === 'groundPlane' || k === 'collisions') this.updateHud();
+      if (k === 'collisionBudget') this.scheduleColliderRebuild(); // simplified for the new budget
       if (k === 'eyeHeight' || k === 'gravity') this.setPersonScale(this.personScale, true);
       if (k === 'fov') this.applyFov(settings.fov);
       if (k === 'grid' && this.rightOpen && this.rightTab === 'design') this.renderScene();
@@ -1458,6 +1459,9 @@ class App {
       ${scheck('collisions', 'Collide with model')}
       ${scheck('groundPlane', 'Virtual ground under model')}
       ${sset('gravity', '<span title="Earth = 9.81 m/s². Jump height stays the same; lower gravity makes jumps and falls slower.">Gravity</span>', 1, 250, 0.1, 'm/s²')}
+      <div class="row"><label for="w-colBudget" title="Above this many thousand triangles, small dense parts (bolts, handles, details up to 3 m) collide as their boxes, so collision builds faster. Floors and walls stay exact; pointing and measuring always use the real triangles. 0 = always exact.">Collision budget</label>
+        ${this.sliderField('w-colBudget', { min: 0, max: 3000, step: 50, value: Math.round((settings.collisionBudget ?? DEFAULTS.collisionBudget) / 1000), def: DEFAULTS.collisionBudget / 1000, unit: 'k' })}</div>
+      ${scheck('grabReach', `<span title="Grab (4) takes only things within 5 m × person size. Off: anything you can point at, however far.">Grab only within reach</span>`)}
       <div class="divider"></div>
       <div class="section-title">Looking</div>
       ${isTouch ? sset('touchSens', 'Look speed (drag)', 0.2, 3, 0.1, '×') + sset('joySens', 'Joystick sensitivity', 0.3, 3, 0.1, '×') : sset('mouseSens', 'Mouse sensitivity', 0.2, 3, 0.1, '')}
@@ -1466,6 +1470,7 @@ class App {
     el.querySelector('#w-noclip').onchange = (e) => { this.mode.noclip = e.target.checked; if (this.mode.noclip) this.mode.fly = true; this.updateHud(); this.renderWalk(); };
     this.bindSliderField(el, 'w-speed', (v) => { this.speedMult = Math.max(0.01, v / base); this.updateHud(); });
     this.bindSliderField(el, 'w-person', (v) => { if (v > 0) this.setPersonScale(v, true); });
+    this.bindSliderField(el, 'w-colBudget', (v) => setSetting('collisionBudget', Math.round(v) * 1000)); // (thousands of triangles)
     el.querySelectorAll('input[type=range][data-wset]').forEach((r) => { const key = r.dataset.wset; this.bindSliderField(el, `w-${key}`, (v) => setSetting(key, v)); });
     el.querySelectorAll('[data-wcheck]').forEach((c) => { c.onchange = () => setSetting(c.dataset.wcheck, c.checked); });
     this._walkTabState = `${fly}|${this.mode.noclip}`;

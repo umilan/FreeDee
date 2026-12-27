@@ -75,7 +75,7 @@ export class WalkPhysics {
     const app = this.app;
     if (!obj) return;
     const reach = REACH * (app.personScale || 1);
-    if (hit.distance > reach) { app.toast(`Too far to reach — come closer (${reach.toFixed(reach < 10 ? 1 : 0)} m)`, '', 1400); return; }
+    if (settings.grabReach !== false && hit.distance > reach) { app.toast(`Too far to reach — come closer (${reach.toFixed(reach < 10 ? 1 : 0)} m), or turn off Grab only within reach in walk Settings`, '', 2000); return; }
     const pending = (this.held = { b: null, id, pos, dist: hit.distance, point: hit.point.clone(), up: false });
     let b = this.bodies.find((x) => x.obj === obj || isInside(obj, x.obj));
     if (!b) {
