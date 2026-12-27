@@ -37,6 +37,7 @@ export const DEFAULTS = {
   libFewest: false,    // Library: results sorted fewest triangles first
   blockClose: true,    // ⌘W / ⌘Q / Ctrl+F4 / Alt+F4 blocked, and leaving the page asks first (keyguard.js; Settings → App → Loading)
   gunPower: 1,          // ×: Gun ball impact — push and dent depth × this, dent / shatter width × its square root (gun.js); 0.1–20
+  hitPower: 1,          // ×: landing / hit dents on Bendable things — depth × this, width × its square root (walkphys.js hitDent); 0.1–20
   gunKnocks: true,     // walk Gun (5): its balls knock ordinary things loose (Settings → Walk → Physics)
   grabReach: false,    // walk mode's Grab takes only things within reach (5 m × person size); off (default since v0.505): anything you point at
   walkDensity: 500,    // kg/m³ — what everything weighs for walk mode's Grab (one material for all, about wood)

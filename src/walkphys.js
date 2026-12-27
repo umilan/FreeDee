@@ -169,10 +169,12 @@ export class WalkPhysics {
    * heavier (a 2 kg thing at 4 m/s: ~0.1 m), as wide as half of it — always more than a Gun ball.
    */
   hitDent(mass, size, dv) {
+    // Settings → Walk → Physics → Hit impact (×): depth × it, width × its square root (Gun impact is separate)
+    const P = THREE.MathUtils.clamp(settings.hitPower ?? 1, 0.1, 20), w = Math.sqrt(P);
     const s = this.app.personScale || 1;
-    const depth = THREE.MathUtils.clamp(0.1 * s * (dv / 4) * Math.cbrt(Math.max(0.05, mass) / 2), HIT_DENT_MIN * s, HIT_DENT_MAX * s);
-    const r = THREE.MathUtils.clamp(size * 0.5, HIT_R_MIN * s, HIT_R_MAX * s);
-    return { depth: Math.min(depth, r * 0.8), r };
+    const depth = THREE.MathUtils.clamp(0.1 * s * (dv / 4) * Math.cbrt(Math.max(0.05, mass) / 2) * P, HIT_DENT_MIN * s * P, HIT_DENT_MAX * s * P);
+    const r = THREE.MathUtils.clamp(size * 0.5 * w, HIT_R_MIN * s * w, HIT_R_MAX * s * w);
+    return { depth: Math.min(depth, r * 0.8), r, w };
   }
 
   /** Every Bendable mesh of the open models (loose or not) — kept until something changes. */
@@ -640,8 +642,8 @@ export class WalkPhysics {
     const rc = new THREE.Raycaster(new THREE.Vector3(t.x, t.y, t.z).addScaledVector(dir, b.size * 1.5), dir.clone().negate(), 0, b.size * 3);
     const hit = rc.intersectObjects(b.bendable, false)[0];
     if (!hit) return;
-    const { depth, r } = this.hitDent(b.mass, b.size, dv); // (as much as it would dent something else — more than a Gun ball)
-    this.impacts.dent(hit.object, hit.point, dir.negate(), Math.min(depth, b.size * 0.3), Math.min(r, b.size * 0.6));
+    const { depth, r, w } = this.hitDent(b.mass, b.size, dv); // (as much as it would dent something else — more than a Gun ball)
+    this.impacts.dent(hit.object, hit.point, dir.negate(), Math.min(depth, b.size * 0.3 * w * w), Math.min(r, b.size * 0.6 * w));
   }
 
   /**
