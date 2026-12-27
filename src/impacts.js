@@ -141,12 +141,14 @@ export class Impacts {
     _inv.copy(mesh.matrixWorld).invert();
     const s = Math.max(1e-6, mesh.matrixWorld.getMaxScaleOnAxis());
     const lp = _v.copy(p).applyMatrix4(_inv), ld = _n.copy(dir).transformDirection(_inv), lr = r / s, ldep = depth / s, lr2 = lr * lr;
+    const lim = this.limit(mesh);
     let moved = 0;
     for (let i = 0; i < P.count; i++) {
       const dx = P.getX(i) - lp.x, dy = P.getY(i) - lp.y, dz = P.getZ(i) - lp.z, d2 = dx * dx + dy * dy + dz * dz;
       if (d2 >= lr2) continue;
       const t = 1 - d2 / lr2, w = t * t * ldep;
-      P.setXYZ(i, P.getX(i) + ld.x * w, P.getY(i) + ld.y * w, P.getZ(i) + ld.z * w);
+      _a.set(P.getX(i) + ld.x * w, P.getY(i) + ld.y * w, P.getZ(i) + ld.z * w).clamp(lim.min, lim.max); // (never more than twice its size)
+      P.setXYZ(i, _a.x, _a.y, _a.z);
       moved++;
     }
     if (!moved) return;
@@ -155,11 +157,29 @@ export class Impacts {
     g.computeBoundingSphere(); g.computeBoundingBox();
   }
 
+  /**
+   * How far mesh's points may go (its own space): its box as it came into walk mode, twice as big around the same
+   * centre — however hard the hits, it never grows past twice its size. A flat side (thinner than a quarter of its
+   * biggest) may still dent to half its biggest size, so a sheet can bend.
+   */
+  limit(mesh) {
+    let l = (this.limits ||= new Map()).get(mesh);
+    if (!l) {
+      const g0 = this.orig.get(mesh) || mesh.geometry;
+      if (!g0.boundingBox) g0.computeBoundingBox();
+      const c = g0.boundingBox.getCenter(new THREE.Vector3()), sz = g0.boundingBox.getSize(new THREE.Vector3()), big = Math.max(sz.x, sz.y, sz.z);
+      const half = new THREE.Vector3(Math.max(sz.x, big / 4), Math.max(sz.y, big / 4), Math.max(sz.z, big / 4)); // (2 × size: half of it each way from the centre)
+      l = { min: c.clone().sub(half), max: c.clone().add(half) };
+      this.limits.set(mesh, l);
+    }
+    return l;
+  }
+
   /** Leaving walk mode: every mesh gets its geometry back. Returns whether faces had come off (rebuild the collision). */
   restore() {
     for (const [mesh, g] of this.orig) { if (mesh.geometry !== g) { mesh.geometry.dispose?.(); mesh.geometry = g; } }
     this.orig.clear(); this.ownPoints.clear();
-    this.lost?.clear(); this.moved?.clear();
+    this.lost?.clear(); this.moved?.clear(); this.limits?.clear();
     for (const c of this.hidden) c.visible = true;
     this.hidden.clear();
     const s = this.shattered;
