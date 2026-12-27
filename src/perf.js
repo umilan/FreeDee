@@ -37,9 +37,11 @@ export class Perf {
     const now = performance.now();
     this.t0 ??= now;
     this.frames++; this.t = (now - this.t0) / 1000; // (the real clock: the frame's dt is capped, slow frames would stretch the second)
+    if (this.app.viewer.idle) this.idled = true; // (frames skipped on purpose: not slow)
     if (this.t < 1) return;
-    const fps = this.frames / this.t;
-    this.frames = 0; this.t = 0; this.t0 = now;
+    const fps = this.frames / this.t, idled = this.idled;
+    this.frames = 0; this.t = 0; this.t0 = now; this.idled = false;
+    if (idled) { this.slow = this.quick = 0; return; }
     if (settings.adaptiveRes === false || document.hidden) { if (this.ratio !== this.max && settings.adaptiveRes === false) this.setRatio(this.max); this.slow = this.quick = 0; return; }
     if (fps < LOW_FPS) { this.slow++; this.quick = 0; } else if (fps >= HIGH_FPS) { this.quick++; this.slow = 0; } else { this.slow = this.quick = 0; }
     if (this.slow >= DOWN_AFTER && this.ratio > this.min) { this.setRatio(Math.max(this.min, this.ratio - STEP)); this.slow = 0; }

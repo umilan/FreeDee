@@ -17,7 +17,8 @@ export const ENV_NAMES = Object.keys(ENV_PRESETS);
 export class Viewer {
   constructor(container) {
     this.container = container;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // MSAA only below 2× screens: at 2× the pixels are small enough, and it costs fill on every frame
+    const renderer = new THREE.WebGLRenderer({ antialias: (window.devicePixelRatio || 1) < 2, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -69,6 +70,14 @@ export class Viewer {
     });
 
     new ResizeObserver(() => this.resize()).observe(container);
+    // idle drawing: with nothing happening the view is drawn only now and then (tick)
+    this.lastActive = performance.now(); this.lastDraw = 0; this.idle = false; this.keepAwake = null;
+    this._cam = new Float64Array(32);
+    const wake = () => { this.lastActive = performance.now(); };
+    for (const t of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'touchstart', 'touchmove', 'dragover', 'drop', 'resize']) window.addEventListener(t, wake, { capture: true, passive: true });
+    onSettingChange(wake);
+    const lm = THREE.DefaultLoadingManager, prevLoad = lm.onLoad, prevProg = lm.onProgress;
+    lm.onLoad = (...a) => { wake(); prevLoad?.(...a); }; lm.onProgress = (...a) => { wake(); prevProg?.(...a); }; // (textures that came in)
     renderer.setAnimationLoop(() => this.tick());
   }
 
@@ -290,6 +299,28 @@ export class Viewer {
     try { if (settings.ao && this.composer && !this.ortho) this.renderAO(0); else this.renderer.render(this.scene, this.camera); } catch { /* not ready yet */ }
   }
 
+  /** Something changed that the next frames must show (wakes idle drawing for a second). */
+  invalidate() { this.lastActive = performance.now(); }
+
+  /**
+   * Idle drawing: skip this frame's drawing? Drawn at the full rate for a second after any input, while the camera
+   * moves, and whenever keepAwake() says 'full' (walking, physics, animations); at 30 fps when only the outline's
+   * stripes or pulse move ('anim'); otherwise twice a second (async changes — a finished load, a busy job — still
+   * show). The updaters run every frame regardless.
+   */
+  skipFrame() {
+    const now = performance.now(), cam = this.camera, c = this._cam;
+    let moved = false;
+    const a = cam.matrixWorld.elements, b = cam.projectionMatrix.elements;
+    for (let i = 0; i < 16; i++) { if (c[i] !== a[i]) { moved = true; c[i] = a[i]; } if (c[16 + i] !== b[i]) { moved = true; c[16 + i] = b[i]; } }
+    if (moved) this.lastActive = now;
+    const need = this.keepAwake?.() || '';
+    const gap = need === 'full' || now - this.lastActive < 1000 ? 0 : need === 'anim' ? 1000 / 30 - 2 : 500;
+    if (gap && now - this.lastDraw < gap) { this.idle = true; return true; }
+    this.idle = gap > 0; this.lastDraw = now;
+    return false;
+  }
+
   onUpdate(fn) { this.updaters.push(fn); }
   /** fn() each frame after the updaters, with the camera where this frame draws it (HTML over the view stays in step). */
   onLateUpdate(fn) { this.lateUpdaters.push(fn); }
@@ -346,6 +377,7 @@ export class Viewer {
     for (const fn of this.updaters) fn(dt);
     if (this.ortho) this.applyOrtho();
     if (this.lateUpdaters.length) { this.camera.updateMatrixWorld(); for (const fn of this.lateUpdaters) fn(dt); }
+    if (this.skipFrame()) { this.frames++; this.fpsTime += dt; return; } // (fps: frames of the loop; drawn or not)
     this.renderer.info.reset();
     this.outliner?.render();
     if (settings.ao && this.composer && !this.ortho) this.renderAO(dt); // (AO expects perspective)

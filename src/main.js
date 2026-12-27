@@ -208,6 +208,14 @@ class App {
     this.isTouch = isTouch;
     this.viewer = new Viewer($('#viewport'));
     this.viewer.outliner = new Outliner(this.viewer);
+    // idle drawing (viewer.skipFrame): what keeps the view drawing at the full rate, or at 30 fps for moving outlines
+    this.viewer.keepAwake = () => {
+      if (!this.mode.orbit || this.walkPhys?.bodies?.length || this.walkPhys?.pieces?.length || this.gun?.balls?.length) return 'full';
+      if (settings.playAnimations && this.models.entries.some((e) => e.actions?.some((x) => !x.paused && x.isRunning()))) return 'full';
+      const o = this.viewer.outliner;
+      if (o?.active && (settings.outlineStripes !== false || settings.hoverPulse !== false)) return 'anim';
+      return '';
+    };
     this.viewer.outliner.quiet = () => this.walkNothing(); // walking with Nothing (0): no selection or hover outline
     this.models = new ModelManager(this.viewer);
     this.input = new Input(this.viewer.renderer.domElement, $('#touch-ui'));
