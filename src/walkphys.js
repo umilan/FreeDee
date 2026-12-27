@@ -165,6 +165,7 @@ export class WalkPhysics {
 
   /** Rapier's shapes for obj (convex hulls of its meshes, around c0); returns its mass in kg. */
   addShapes(obj, rb, c0, box0) {
+    this.reweigh(); // (the ones loose already: at the density in use)
     const density = settings.walkDensity || 500;
     const parts = []; // [points (Float32Array, around c0), volume, box]
     const a = new THREE.Vector3();
@@ -267,12 +268,26 @@ export class WalkPhysics {
   /** Before the walking frame moves you: where you were. */
   before(player) { if (this.bodies.length) (this.feet0 || (this.feet0 = new THREE.Vector3())).copy(player.feet); }
 
+  /** Settings density changed: loose things weigh what it says now (their parts in the same shares). */
+  reweigh() {
+    const d = settings.walkDensity || 500;
+    if (!this.density) this.density = d;
+    if (d === this.density) return;
+    const k = d / this.density;
+    this.density = d;
+    for (const b of this.bodies) {
+      for (let i = 0, n = b.rb.numColliders(); i < n; i++) { const c = b.rb.collider(i); c.setMass(c.mass() * k); }
+      b.mass *= k; b.rb.wakeUp();
+    }
+  }
+
   /** Each walking frame, after you moved: you against the loose things (pushing them), then the simulation. */
   step(dt, player, noclip) {
     if (!this.bodies.length || !this.world || dt <= 0) return;
     const frameDt = dt;
     dt = Math.min(dt, 1 / 20);
     this.markSkip();
+    this.reweigh();
     this.updateStatic();
     const w = this.world;
     if (!noclip && this.feet0) {
@@ -356,7 +371,7 @@ export class WalkPhysics {
       const [p, q, s] = b.start;
       b.obj.position.copy(p); b.obj.quaternion.copy(q); b.obj.scale.copy(s); b.obj.updateMatrixWorld(true);
     }
-    this.skip.clear(); this.held = null;
+    this.skip.clear(); this.held = null; this.density = 0;
     this.bodies = [];
     this.world?.free();
     this.world = null; this.cc = null; this.capsule = null; this.fixed = []; this.region = null; this.staticKey = null;
