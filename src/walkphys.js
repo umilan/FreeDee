@@ -31,6 +31,7 @@ const SWING = 2.5;           // 1/s: how fast a carried thing's swinging dies do
 const KNOCK_MAX = 3;         // m (× person size): the Gun knocks loose only things smaller than this
 const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
+const HIT_DETACH_AT = 1.5;    // m/s: a loose thing that stops faster than this knocks off the Detachable parts it hit
 const DETACH_AT = 3;         // m/s: Detachable parts come off a thing that stops faster than this
 const BREAK_AT = 3;          // m/s: a Breakable thing that stops faster than this shatters where it hit (all of it from 3 × this: a fall of ~4 m)
 const _ray = new THREE.Ray(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1);
@@ -139,8 +140,65 @@ export class WalkPhysics {
     if (this.bodies.some((x) => isInside(obj, x.obj))) return false; // (loosened meanwhile)
     const b = this.loosen(obj);
     if (!b) return false;
-    this.impulse(b.rb, J, p);
+    this.impulse(b.rb, typeof J === 'function' ? J(b) : J, p); // (J(b): by what it weighs)
     return true;
+  }
+
+  /** The Detachable parts still in place (not loose, not inside a loose thing) — kept until something changes. */
+  fixedDetachables() {
+    if (!this.detList) {
+      this.detList = [];
+      for (const e of this.app.models.entries) e.inner?.traverse((m) => { if (m.isMesh && !m.userData.lookPart && m.visible !== false && isDetachable(m)) this.detList.push(m); });
+    }
+    return this.detList.filter((m) => !this.bodies.some((x) => isInside(m, x.obj)) && !this.knocking?.has(m));
+  }
+
+  /** Knock Detachable part m off where it is (a hit from a loose thing or from you): at p, velocity v (m/s) given to it. */
+  detachHit(m, p, v) {
+    (this.knocking ||= new Set()).add(m);
+    this.knock(m, p, (b) => v.clone().multiplyScalar(b.mass), true).finally(() => this.knocking.delete(m));
+  }
+
+  /**
+   * Loose thing b stopped hard (velocity was → now): the Detachable parts in place that it ran into come off —
+   * the ones its box touches, pushed on the way it was going.
+   */
+  hitDetachables(b, was, dv) {
+    const list = this.fixedDetachables();
+    if (!list.length) return;
+    const s = this.app.personScale || 1, box = new THREE.Box3().setFromObject(b.obj).expandByScalar(0.03 * s);
+    const v = new THREE.Vector3(was.x, was.y, was.z).multiplyScalar(Math.min(1, 0.4 * dv / Math.hypot(was.x, was.y, was.z)) * 0.6);
+    for (const m of list) {
+      const mb = new THREE.Box3().setFromObject(m);
+      if (!mb.intersectsBox(box)) continue;
+      // touching for real: a ray from the body's centre the way it went, or toward the part, meets it close
+      const c = box.getCenter(new THREE.Vector3()), dirs = [v.clone().normalize(), mb.getCenter(new THREE.Vector3()).sub(c).normalize()];
+      const reach = b.size * 0.75 + 0.1 * s;
+      let hit = null;
+      for (const d of dirs) { if (!d.lengthSq()) continue; hit = new THREE.Raycaster(c, d, 0, reach).intersectObject(m, false)[0]; if (hit) break; }
+      if (!hit) { const both = mb.clone().intersect(box); if (both.isEmpty()) continue; hit = { point: both.getCenter(new THREE.Vector3()) }; }
+      this.detachHit(m, hit.point, v);
+    }
+  }
+
+  /**
+   * You walked into a Detachable part that is in place (the move you wanted, this frame: want): it comes off and
+   * is pushed the way you went, at your speed. Rays at knee, waist and chest height, a hand's width past you.
+   */
+  touches(player, want, dt) {
+    if (!want || dt <= 0) return;
+    const h = Math.hypot(want.x, want.z);
+    if (h < 1e-5) return;
+    const list = this.fixedDetachables();
+    if (!list.length) return;
+    const s = this.app.personScale || 1, dir = new THREE.Vector3(want.x / h, 0, want.z / h), speed = Math.max(1, h / dt);
+    const rc = new THREE.Raycaster();
+    rc.far = player.radius + 0.12 * s;
+    for (const k of [0.25, 0.55, 0.85]) {
+      rc.set(new THREE.Vector3(player.feet.x, player.feet.y + player.height * k, player.feet.z), dir);
+      const hit = rc.intersectObjects(list, false)[0];
+      if (hit) { this.detachHit(hit.object, hit.point, dir.clone().multiplyScalar(Math.min(speed, 4 * s))); return; }
+    }
   }
 
   /** Shattered faces (impacts.js pieces) become loose pieces flying off with velocity v (m/s). */
@@ -491,6 +549,7 @@ export class WalkPhysics {
       b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && !(b.detached && [...b.detached].some((x) => isInside(m, x)))) { const k = behaviourOfMesh(m); if (k === 'bendable') b.bendable.push(m); if (k === 'breakable') b.breakable.push(m); } });
     }
     if (b.breakable.length && dv >= BREAK_AT && sp >= BREAK_AT) this.breakOnLanding(b, was, dv);
+    if (dv >= HIT_DETACH_AT && sp >= HIT_DETACH_AT) this.hitDetachables(b, was, dv); // what it fell on / ran into
     if (dv >= DETACH_AT && sp >= DETACH_AT) { // Detachable parts come off when it lands hard
       const parts = [];
       b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && !b.detached?.has(m) && isDetachable(m)) parts.push(m); });
@@ -563,6 +622,7 @@ export class WalkPhysics {
 
   /** Leaving walk mode (or another scene): everything back where it was, the walking collision with it again. */
   reset() {
+    this.detList = null;
     this.app.gun?.reset();
     if (this.impacts.restore()) this.app.scheduleColliderRebuild?.(); // shattered and dented meshes back as they were
     for (const pc of [...this.pieces]) this.dropPiece(pc);

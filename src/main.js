@@ -5355,6 +5355,7 @@ class App {
       });
     }
     this.walkPhys.step(dt, this.player, this.mode.noclip || (flying && intent.sprint)); // loose things (Grab): carried, fall, tip, get pushed
+    if (!this.mode.noclip && !flying) this.walkPhys.touches(this.player, move, dt); // walking into a Detachable part knocks it off
     this.gun.update(dt); // the Gun's balls fly
     if (this._drop && this.player.onGround) this._drop = null; // landed on the floor below
     // fell out of the world?
