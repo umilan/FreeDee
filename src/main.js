@@ -3282,7 +3282,7 @@ class App {
   /** What Grab takes: the layer a click picks (a whole chair, not one leg); ⌘: the single part. A whole model
    *  (its file) is too much — then the layer just inside it. */
   grabTarget(obj, deep) {
-    if (isDetachable(obj)) return obj; // Detachable: just this part, off its group (behave.js)
+    if (isDetachable(obj)) return this.walkPhys?.unit(obj) ?? obj; // Detachable: this part off the model — with its group when that is a part too (walkphys.js unit)
     let t = obj;
     if (!deep) {
       t = this.tree.pickTarget(obj);

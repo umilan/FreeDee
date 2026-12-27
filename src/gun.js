@@ -190,10 +190,11 @@ export class WalkGun {
       phys.impacts.dent(m, hit.point, v.clone().normalize(), Math.min(DENT_DEPTH * s * k * P, DENT_R * s * wide * 0.9), DENT_R * s * wide);
       if (!det) { if (loose) phys.impulse(loose.b.rb, J, hit.point); return; }
     }
-    if (det) { // it comes off whatever it is part of (always, whatever its size) — after its dent or broken faces
-      if (loose) { const nb = loose.b.obj === m ? loose.b : phys.detach(m, loose.b); phys.impulse(nb.rb, J, hit.point); return; }
-      if (m.geometry?.index?.count === 0) return; // (nothing left of it)
-      phys.knock(m, hit.point, J, true);
+    if (det) { // it comes off whatever it is part of (always, whatever its size) — after its dent or broken faces; with its group (walkphys unit)
+      if (m.geometry?.index?.count === 0 && !loose) return; // (nothing left of it)
+      const u = phys.unit(m);
+      if (loose) { const nb = loose.b.obj === u || isInsideOf(loose.b.obj, u) ? loose.b : phys.detach(u, loose.b); phys.impulse(nb.rb, J, hit.point); return; }
+      phys.knock(u, hit.point, J, true);
       return;
     }
     if (loose) { phys.impulse(loose.b.rb, J, hit.point); return; }
@@ -203,3 +204,6 @@ export class WalkGun {
   /** Leaving walk mode: no balls. */
   reset() { this.firing = null; for (const b of [...this.balls]) this.remove(b); this.group.removeFromParent(); }
 }
+
+/** Whether a is b or inside it. */
+function isInsideOf(a, b) { for (let o = a; o; o = o.parent) if (o === b) return true; return false; }

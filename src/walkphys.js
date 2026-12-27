@@ -39,7 +39,8 @@ const HIT_BREAK_AT = 2.5;     // m/s: a loose thing that stops faster than this 
 const CRUSH_KG = 150;         // kg (× person size³): a thing this heavy resting on a Breakable thing crushes it, bit by bit
 const CRUSH_EVERY = 0.3;
 const CRUSH_AT = [-0.49, 0, 0.49].flatMap((x) => [-0.49, 0, 0.49].map((z) => [x, z])); // where under it (shares of its width)      // s: how often it breaks away what is under it
-const HIT_BEND_AT = 2;        // m/s: a loose thing that stops faster than this dents the Bendable things it hit
+const HIT_BEND_AT = 2;
+const UNIT_GROW = 2.5;        // a Detachable part takes its group along when the group is at most this × its size        // m/s: a loose thing that stops faster than this dents the Bendable things it hit
 const HIT_DENT_MIN = 0.07, HIT_DENT_MAX = 0.4, HIT_R_MIN = 0.22, HIT_R_MAX = 1.2; // m (× person size): a thing's dent — always more than a Gun ball's (0.05 deep, 0.16 wide)
 const HIT_DETACH_AT = 1.5;    // m/s: a loose thing that stops faster than this knocks off the Detachable parts it hit
 const DETACH_AT = 3;         // m/s: Detachable parts come off a thing that stops faster than this
@@ -295,8 +296,26 @@ export class WalkPhysics {
     }
   }
 
+  /**
+   * What comes off when Detachable part m does: m with its children, and with its siblings too — its whole group —
+   * when that group is a part of the model (not the model itself, not much bigger than m: at most UNIT_GROW × its
+   * size, so a window doesn't take the car's body along; no Solid in it, not your floor). A walk-mode piece of a
+   * split mesh (islands.js): just itself.
+   */
+  unit(m) {
+    if (!m || m.userData.island) return m;
+    const g = m.parent, e = this.app.models.entryOf(m);
+    if (!g || !e || g === e.inner || g === e.orient || g === e.wrapper || g.userData.splitIslands || hasSolid(g)) return m;
+    const size = (o) => { const v = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()); return Math.max(v.x, v.y, v.z); };
+    if (size(g) > UNIT_GROW * Math.max(size(m), 1e-6)) return m;
+    const under = this.underPlayer();
+    if (under && (under === g || isInside(under, g))) return m;
+    return g;
+  }
+
   /** Knock Detachable part m off where it is (a hit from a loose thing or from you): at p, velocity v (m/s) given to it. */
   detachHit(m, p, v) {
+    m = this.unit(m); // (with its group)
     (this.knocking ||= new Set()).add(m);
     this.knock(m, p, (b) => v.clone().multiplyScalar(b.mass), true).finally(() => this.knocking.delete(m));
   }
@@ -402,7 +421,7 @@ export class WalkPhysics {
     if (settings.grabReach !== false && hit.distance > reach) { app.toast(`Too far to reach — come closer (${reach.toFixed(reach < 10 ? 1 : 0)} m), or turn off Grab only within reach in walk Settings`, '', 2000); return; }
     const pending = (this.held = { b: null, id, pos, dist: hit.distance, point: hit.point.clone(), up: false });
     let b = this.bodies.find((x) => x.obj === obj || isInside(obj, x.obj));
-    if (b && b.obj !== obj && isDetachable(obj)) b = this.detach(obj, b); // a Detachable part of a loose thing: pulled off it
+    if (b && b.obj !== obj && isDetachable(obj)) b = this.detach(obj, b); // (obj: already its unit — main.js grabTarget) // a Detachable part of a loose thing: pulled off it
     if (!b && hasSolid(obj)) { this.held = null; app.toast(`${obj.name || 'It'} is Solid — it stays where it is (Material → Behaviour)`, '', 1800); return; }
     if (!b) {
       if (this.bodies.some((x) => isInside(x.obj, obj))) { this.held = null; app.toast('Something inside it is loose already — grab that', '', 1400); return; }
@@ -713,14 +732,15 @@ export class WalkPhysics {
     if (dv >= HIT_BEND_AT && sp >= HIT_BEND_AT) this.hitBendables(b, was, dv);
     if (dv >= HIT_BREAK_AT && sp >= HIT_BREAK_AT) this.hitBreakables(b, was, dv);
     if (dv >= DETACH_AT && sp >= DETACH_AT) { // Detachable parts come off when it lands hard
-      const parts = [];
-      b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && !b.detached?.has(m) && isDetachable(m)) parts.push(m); });
+      const parts = new Set(); // (each with its group: this.unit)
+      b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && !b.detached?.has(m) && isDetachable(m)) { const u = this.unit(m); if (u !== b.obj && isInside(u, b.obj) && !b.detached?.has(u)) parts.add(u); } });
+      for (const u of [...parts]) if ([...parts].some((x) => x !== u && isInside(u, x))) parts.delete(u); // (inside another one that comes off)
       for (const m of parts) {
         const nb = this.detach(m, b);
         const jit = () => (Math.random() - 0.5) * 2;
         nb.rb.applyImpulse({ x: jit() * nb.mass, y: Math.abs(jit()) * nb.mass, z: jit() * nb.mass }, true); // (they jump off a little)
       }
-      if (parts.length) { b.bendable = null; return; } // (what is left of it: looked at again next time)
+      if (parts.size) { b.bendable = null; return; } // (what is left of it: looked at again next time)
     }
     if (dv < BEND_AT || sp < BEND_AT || !b.bendable.length) return;
     const dir = new THREE.Vector3(was.x, was.y, was.z).normalize(), t = b.rb.translation();
