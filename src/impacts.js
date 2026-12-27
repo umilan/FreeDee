@@ -61,12 +61,13 @@ export class Impacts {
     if (!list.length) return [];
     // clumps: one piece per face, or per cell of a grid when there are many
     const groups = new Map();
-    if (list.length <= MAX_PIECES) list.forEach((f) => groups.set(f, [f]));
+    const busy = this.app?.walkPhys?.pieces?.length || 0, MAXP = busy > 150 ? 10 : busy > 60 ? 20 : MAX_PIECES; // (many pieces flying already: fewer, bigger ones)
+    if (list.length <= MAXP) list.forEach((f) => groups.set(f, [f]));
     else {
       const lo = new THREE.Vector3(Infinity, Infinity, Infinity), hi = lo.clone().negate();
       for (const f of list) { _a.fromBufferAttribute(P, vi(f, 0)); lo.min(_a); hi.max(_a); }
       const ext = Math.max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, 1e-6);
-      const cell = Math.min(lr / 2.2, ext / Math.sqrt(MAX_PIECES / 2)); // (about MAX_PIECES clumps, however big the patch)
+      const cell = Math.min(box ? Infinity : lr / 2.2, ext / Math.sqrt(MAXP / 2)); // (crushing: no radius, by the patch alone) // (about MAXP clumps, however big the patch)
       for (const f of list) {
         _a.fromBufferAttribute(P, vi(f, 0)); _b.fromBufferAttribute(P, vi(f, 1)); _c.fromBufferAttribute(P, vi(f, 2));
         _n.copy(_a).add(_b).add(_c).divideScalar(3);

@@ -30,6 +30,9 @@ const CARRY = 15;            // 1/s: how fast a carried thing catches up with wh
 const THROW = 12;            // m/s: the fastest throw
 const SWING = 2.5;           // 1/s: how fast a carried thing's swinging dies down
 const KNOCK_MAX = 3;         // m (× person size): the Gun knocks loose only things smaller than this
+const PIECE_GROUPS = 0x0004fffb; // pieces: in group 3, touching everything but each other (a heap of them: no pairs to work out)
+const FLOOR_QUIET = 0.25;     // s: the walking collision built again when the breaking pauses this long…
+const FLOOR_EVERY = 1;        // s: …or this long after it started at the latest
 const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
 const GROUND_HALF = 50;        // m: half the ground plate's thickness (very hard: nothing passes through)
@@ -217,7 +220,7 @@ export class WalkPhysics {
       this.impacts.dent(m, hit.point, dir, depth, r);
       if (!this.bodies.some((x) => isInside(m, x.obj))) fixed = true;
     }
-    if (fixed) this.app.scheduleColliderRebuild?.(); // (you walk on the dented shape)
+    if (fixed) this.floorChanged(); // (you walk on the dented shape)
   }
 
   /** Every Breakable mesh of the open models (loose or not) — kept until something changes. */
@@ -235,7 +238,7 @@ export class WalkPhysics {
     const pieces = this.impacts.shatter(m, hit.faceIndex, hit.point, r);
     if (!pieces.length) return false;
     this.addPieces(pieces, v, this.app.viewer.scene);
-    if (!this.bodies.some((x) => isInside(m, x.obj))) this.app.scheduleColliderRebuild?.(); // (a fixed one: you walk on what is left)
+    if (!this.bodies.some((x) => isInside(m, x.obj))) this.floorChanged(); // (a fixed one: you walk on what is left)
     return true;
   }
 
@@ -289,7 +292,7 @@ export class WalkPhysics {
         const pieces = this.impacts.shatter(m, -1, foot.getCenter(new THREE.Vector3()), 0, foot);
         if (!pieces.length) continue;
         this.addPieces(pieces, new THREE.Vector3(0, -1, 0), this.app.viewer.scene);
-        if (!this.bodies.some((x) => isInside(m, x.obj))) this.app.scheduleColliderRebuild?.();
+        if (!this.bodies.some((x) => isInside(m, x.obj))) this.floorChanged();
         broke = true;
       }
       if (broke) b.rb.wakeUp(); // (it sinks into what broke)
@@ -379,9 +382,9 @@ export class WalkPhysics {
         hull.set([P[i] + n.x * t / 2, P[i + 1] + n.y * t / 2, P[i + 2] + n.z * t / 2], i * 2);
         hull.set([P[i] - n.x * t / 2, P[i + 1] - n.y * t / 2, P[i + 2] - n.z * t / 2], i * 2 + 3);
       }
-      const rb = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.centre.x, p.centre.y, p.centre.z).setCcdEnabled(true).setLinearDamping(0.1).setAngularDamping(0.3));
+      const rb = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.centre.x, p.centre.y, p.centre.z).setLinearDamping(0.1).setAngularDamping(0.3)); // (no CCD: small and short-lived; the ground plate is thick)
       const desc = R.ColliderDesc.convexHull(hull) || R.ColliderDesc.ball(Math.max(0.01, Math.sqrt(p.area) / 2));
-      this.world.createCollider(desc.setMass(Math.max(0.005, p.area * t * density)).setFriction(0.6).setRestitution(0.15), rb);
+      this.world.createCollider(desc.setMass(Math.max(0.005, p.area * t * density)).setFriction(0.6).setRestitution(0.15).setCollisionGroups(PIECE_GROUPS), rb);
       const k = 0.15 + Math.random() * 0.25, jit = () => (Math.random() - 0.5) * 1.5;
       rb.setLinvel({ x: v.x * k + jit(), y: v.y * k + jit() + 0.5, z: v.z * k + jit() }, true);
       rb.setAngvel({ x: jit() * 6, y: jit() * 6, z: jit() * 6 }, true);
@@ -395,7 +398,20 @@ export class WalkPhysics {
       this.pieceSet.add(rb.handle);
     }
     while (this.pieces.length > MAX_SHARDS) this.dropPiece(this.pieces[0]);
-    this.staticKey = null; // (the floor around them)
+    // (the floor around them: updateStatic copies more when they fly out of what it has)
+  }
+
+  /**
+   * A fixed thing broke or dented: the walking collision is built again (the whole scene's: costly) once the breaking
+   * pauses for FLOOR_QUIET s — a burst of hits is one build — but at least every FLOOR_EVERY s while it goes on
+   * (something crushing its way down needs the hole).
+   */
+  floorChanged() {
+    const now = performance.now();
+    this.floorSince ??= now;
+    clearTimeout(this.floorTimer);
+    const wait = Math.max(0, Math.min(FLOOR_QUIET * 1000, this.floorSince + FLOOR_EVERY * 1000 - now));
+    this.floorTimer = setTimeout(() => { this.floorTimer = null; this.floorSince = null; this.app.rebuildCollider?.(false); }, wait);
   }
 
   /** Take a piece away. */
@@ -404,7 +420,6 @@ export class WalkPhysics {
     this.pieceSet.delete(pc.rb.handle);
     this.world?.removeRigidBody(pc.rb);
     pc.mesh.removeFromParent(); pc.mesh.geometry.dispose();
-    this.staticKey = null; // (the floor around them)
   }
 
   /** You (kg): a person whose eyes are at your eye height — height ≈ eye / 0.936, weight = 22 · height². */
@@ -817,6 +832,7 @@ export class WalkPhysics {
       b.obj.position.copy(p); b.obj.quaternion.copy(q); b.obj.scale.copy(s); b.obj.updateMatrixWorld(true);
     }
     this.skip.clear(); this.held = null; this.density = 0;
+    clearTimeout(this.floorTimer); this.floorTimer = this.floorSince = null;
     this.bodies = [];
     this.world?.free();
     this.world = null; this.cc = null; this.capsule = null; this.fixed = []; this.region = null; this.staticKey = null;
