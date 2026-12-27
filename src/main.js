@@ -355,6 +355,7 @@ class App {
       ['objSym', 'symmetry', 'Symmetry — a live mirrored copy of the selection, in a Symmetry group with a Mirror plane you move or turn (the copy follows)'],
       ['objBool', 'boolean', 'Boolean — combine the selected objects (Union, Subtract, Intersect) in a live Boolean group: move or edit them and the result follows; Apply makes it a mesh'],
       ['objCut', 'scissors', 'Cut — cut or crop the selection with a plane, box, sphere or cylinder that you place with the gizmo'],
+      ['objSeparate', 'separate', 'Separate parts — a mesh made of pieces that share no point becomes a group of one mesh per piece, each with its own centre'],
       ['objEdit', 'editMesh', 'Edit mesh (Enter) — its points, edges and faces, with its wireframe shown and the rest greyed'],
     ];
     const mk = (parent, id, ic, title) => {
@@ -382,6 +383,7 @@ class App {
       for (const [id, ic, title] of [
         ['mePick', 'pick', 'Select (V) — click points, edges or faces; rest the pointer here for Marquee (M), Lasso (L), Polyline lasso (⇧L), Brush (P)'],
         ['meSelOps', 'scanBox', 'Selection — All, None, Invert, Loop, Grow, Shrink, Auto-mark · Bridge, Flatten, Cap holes, Subdivide'],
+        ['meSeparate', 'separate', 'Separate parts — this mesh\'s pieces that share no point become a group of one mesh per piece, each with its own centre (leaves mesh edit)'],
       ]) mk(tb, id, ic, title).classList.add('me-only');
       const s1 = document.createElement('div'); s1.className = 'sep me-only'; tb.appendChild(s1);
       for (const [id, ic, title] of [ // the Modeling tools, each its own button
@@ -508,6 +510,8 @@ class App {
         setTimeout(() => $('[data-lbool-apply]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 0);
         break;
       }
+      case 'objSeparate': this.separateSelected(); break;
+      case 'meSeparate': { const m = this.meshEdit; if (!m) break; this.exitMeshEdit(); this.tree.setSelection([m], m); this.separateSelected(); break; } // (the mesh it edits goes: back to objects)
       case 'objCut': if (this.tree.selected) this.boolTool.toggle('cut'); else this.toast('Select objects to cut', '', 1400); break;
       case 'meSym': this.vsel.toggleSym(); break; // on/off: its axis and offset in the panel's Symmetry section
       case 'opShaper': makeShaper(this.vsel); break; // done to the selected faces at once; the panel's Face Shaper section adjusts it
@@ -1568,6 +1572,8 @@ class App {
       if (id === 'pegman') on = !!this.pegman?.armed || !this.mode.orbit; // armed, or walking / flying
       if (id === 'mePick') on = !this.tool || this.tool === 'vsel';
       if (id === 'meSym') on = !!settings.sculptSym;
+      if (id === 'objSeparate') { const o = this.tree?.selected, sel = o ? (this.tree.selection.length ? this.tree.selection : [o]) : []; b.disabled = !!this.meshEdit || !sel.some((x) => separable(x)); }
+      if (id === 'meSeparate') b.disabled = !separable(this.meshEdit);
       if (id === 'objEdit' || id === 'objSym' || id === 'objCut' || id === 'objBool') { // object actions: on what is selected
         const o = this.tree?.selected, sel = o ? (this.tree.selection.length ? this.tree.selection : [o]) : [];
         const lb = id === 'objBool' && !!o && !!this.liveBool?.groupOf(sel);
