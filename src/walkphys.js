@@ -1,13 +1,15 @@
-// Walk mode physics: the walk bar's Poke (4) makes the layer you click loose — a real rigid body (Rapier, loaded the
-// first time you poke) that falls, tips over, rolls and stacks on the floor, the ground and other loose things.
-// You push loose things by walking into them, by weight: you weigh what a person of your eye height weighs (BMI 22),
-// a thing what its volume of one material weighs (Settings key walkDensity, all the same for now). A light chair
-// moves and tips, a heavy cupboard stops you like a wall. Poking a loose thing again shoves it. Loose things leave the
-// walking collision (Rapier handles them); the floor around them is copied into Rapier from the walking collision.
-// Leaving walk mode puts everything back where it was; nothing of this is saved or in the undo history.
+// Walk mode physics: the walk bar's Grab (4). Press the mouse button on a thing to take it, move while holding to carry
+// it (whatever it weighs: it follows the crosshair at the distance you took it), let go to drop it — or throw it, by
+// moving as you let go. From then on it is loose, a real rigid body (Rapier, loaded the first time you grab) that
+// falls, tips over, rolls and stacks on the floor, the ground and other loose things. You push loose things by
+// walking into them, by weight: you weigh what a person of your eye height weighs (BMI 22), a thing what its volume of
+// one material weighs (Settings key walkDensity, all the same for now). A light chair moves and tips, a heavy
+// cupboard stops you like a wall. The walking collision leaves loose things out (they are elsewhere now: its
+// userData.skip) and the floor around them is copied into Rapier from it. Leaving walk mode puts everything back
+// where it was; nothing of this is saved or in the undo history.
 import * as THREE from 'three';
 import { settings } from './settings.js';
-import { objectForFace } from './physics.js';
+import { objectForFace, firstHit } from './physics.js';
 import { runBusy } from './busy.js';
 
 const G = 9.81;              // m/s²
@@ -16,6 +18,9 @@ const MAX_POINTS = 1500;     // per convex hull (a mesh's vertices, thinned out)
 const MAX_PARTS = 48;        // more meshes than this in one thing: one hull for all of it
 const MAX_STATIC = 600_000;  // triangles of the floor around loose things copied into Rapier
 const GRIP = 0.9;            // the most you push with: GRIP × your weight (what your shoes hold on the floor)
+const REACH = 5;             // m (× person size): the farthest you can grab
+const CARRY = 15;            // 1/s: how fast a carried thing catches up with where you hold it
+const THROW = 12;            // m/s: the fastest throw
 const _ray = new THREE.Ray(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1);
 
 let R = null; // the Rapier module, once loaded
@@ -32,6 +37,29 @@ export class WalkPhysics {
     this.fixed = [];    // the floor's colliders in Rapier
     this.region = null; // the box the floor was copied for
     this.staticKey = null;
+    this.skip = new Set(); // the meshes of loose things (left out of the walking collision)
+    this.held = null;      // { b, local (the grabbed point, in the body), dist, pos (null: the crosshair) }
+    this.bind();
+  }
+
+  /** Grab (4) in walk mode: press takes, move carries, release drops (capture phase on the canvas, like Paint). */
+  bind() {
+    const app = this.app, cv = app.viewer.renderer.domElement;
+    cv.addEventListener('pointerdown', (e) => {
+      if (app.mode.orbit || !app.walkGrab || app.tool || this.held) return;
+      if (e.pointerType === 'mouse' && (e.button !== 0 || !app.input.locked)) return; // a free mouse: the click captures it first
+      const pos = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY };
+      const hit = app.pick(pos, { select: false });
+      if (!hit?.object) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (pos) { try { cv.setPointerCapture(e.pointerId); } catch { /* synthetic */ } }
+      this.grab(app.grabTarget(hit.object, e.metaKey || e.ctrlKey), hit, pos, e.pointerId);
+    }, true);
+    window.addEventListener('pointermove', (e) => { const h = this.held; if (h && h.pos && e.pointerId === h.id) h.pos = { x: e.clientX, y: e.clientY }; }, true);
+    const up = (e) => { if (this.held && (e.pointerId === this.held.id || e.type === 'blur')) this.release(); };
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    window.addEventListener('blur', up);
   }
 
   get active() { return this.bodies.length > 0; }
@@ -42,26 +70,52 @@ export class WalkPhysics {
     return 22 * h * h;
   }
 
-  /** Poke: the layer becomes loose and falls; a loose one gets shoved. hit: the pick under the crosshair. */
-  async poke(obj, hit) {
+  /** Grab: take the thing (making it loose) at the point you pressed on; it follows you until release(). */
+  async grab(obj, hit, pos, id) {
     const app = this.app;
     if (!obj) return;
-    const dir = app.viewer.camera.getWorldDirection(new THREE.Vector3());
-    const mine = this.bodies.find((b) => b.obj === obj || isInside(obj, b.obj));
-    if (mine) { this.shove(mine, dir, hit?.point); return; }
-    if (this.bodies.some((b) => isInside(b.obj, obj))) { app.toast('Something inside it is already loose', '', 1400); return; }
-    const under = this.underPlayer();
-    if (under && (under === obj || isInside(under, obj))) { app.toast('You are standing on it — step off first', '', 1600); return; }
-    if (!R) { const ok = await runBusy(app, async () => { await rapier(); return true; }, 'Loading physics…'); if (!ok) return; }
+    const reach = REACH * (app.personScale || 1);
+    if (hit.distance > reach) { app.toast(`Too far to reach — come closer (${reach.toFixed(reach < 10 ? 1 : 0)} m)`, '', 1400); return; }
+    const pending = (this.held = { b: null, id, pos, dist: hit.distance, point: hit.point.clone(), up: false });
+    let b = this.bodies.find((x) => x.obj === obj || isInside(obj, x.obj));
+    if (!b) {
+      if (this.bodies.some((x) => isInside(x.obj, obj))) { this.held = null; app.toast('Something inside it is loose already — grab that', '', 1400); return; }
+      const under = this.underPlayer();
+      if (under && (under === obj || isInside(under, obj))) { this.held = null; app.toast('You are standing on it — step off first', '', 1600); return; }
+      if (!R) { const ok = await runBusy(app, async () => { await rapier(); return true; }, 'Loading physics…'); if (!ok || app.mode.orbit) { this.held = null; return; } }
+      b = this.loosen(obj);
+      if (!b) { this.held = null; return; }
+      app.toast(`${obj.name || 'It'} · ${fmtKg(b.mass)} (you: ${fmtKg(this.playerMass())}) — move to carry, let go to drop · back in place when you leave walk mode`, '', 2400);
+    }
+    if (this.held !== pending) return; // (a walk ended meanwhile)
+    const t = b.rb.translation(), r = b.rb.rotation();
+    pending.local = pending.point.clone().sub(_p.set(t.x, t.y, t.z)).applyQuaternion(_q.set(r.x, r.y, r.z, r.w).invert());
+    pending.b = b;
+    b.rb.setGravityScale(0, true);
+    if (pending.up) this.release(); // let go while physics was loading: just drop it
+  }
+
+  /** Let go of the carried thing: it falls (thrown with the speed it had, up to THROW). */
+  release() {
+    const h = this.held;
+    if (!h) return;
+    if (!h.b) { h.up = true; return; } // not taken yet (loading): drop it once it is
+    this.held = null;
+    const rb = h.b.rb;
+    rb.setGravityScale(1, true);
+    const v = rb.linvel(), s = Math.hypot(v.x, v.y, v.z);
+    if (s > THROW) rb.setLinvel({ x: v.x * THROW / s, y: v.y * THROW / s, z: v.z * THROW / s }, true);
+  }
+
+  /** The thing becomes a loose rigid body where it is (the walking collision leaves it out from now). */
+  loosen(obj) {
     obj.updateWorldMatrix(true, true);
     const box0 = new THREE.Box3().setFromObject(obj);
-    if (box0.isEmpty()) return;
-    // out of the walking collision: Rapier has it now
-    const meshes = [];
-    obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart) { meshes.push([m, m.userData.noCollide]); m.userData.noCollide = true; } });
-    await app.rebuildCollider(true);
-    if (app.mode.orbit) { restoreCollide(meshes); app.scheduleColliderRebuild(); return; } // left walk mode meanwhile
+    if (box0.isEmpty()) return null;
     this.ensureWorld();
+    const meshes = [];
+    obj.traverse((m) => { if (m.isMesh) { meshes.push(m); this.skip.add(m); } });
+    this.markSkip();
     const c0 = box0.getCenter(new THREE.Vector3()), size = box0.getSize(new THREE.Vector3());
     const rb = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(c0.x, c0.y, c0.z).setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(0.2));
     const mass = this.addShapes(obj, rb, c0, box0);
@@ -71,17 +125,42 @@ export class WalkPhysics {
       offset: new THREE.Matrix4().makeTranslation(-c0.x, -c0.y, -c0.z).multiply(obj.matrixWorld),
     };
     this.bodies.push(b);
-    this.staticKey = null; // copy the floor around it
+    this.staticKey = null; // copy the floor around it (without it)
     this.updateStatic();
-    this.shove(b, dir, hit?.point);
-    app.toast(`${obj.name || 'It'} is loose · ${fmtKg(mass)} (you: ${fmtKg(this.playerMass())}) — walk into it to push, poke again to shove · back in place when you leave walk mode`, '', 2600);
+    return b;
   }
 
-  /** A push from the crosshair: at the point you poked, so a tall thing tips. */
-  shove(b, dir, point) {
-    const k = Math.min(b.mass, this.playerMass()) * 1.2; // N·s: about a hand's shove
-    const p = point || b.rb.translation();
-    b.rb.applyImpulseAtPoint({ x: dir.x * k, y: dir.y * k, z: dir.z * k }, { x: p.x, y: p.y, z: p.z }, true);
+  /** The nearest loose thing on a raycaster's ray, where it is now (as main's pick gives it), or null. */
+  pickLoose(rc) {
+    if (!this.bodies.length) return null;
+    const h = rc.intersectObjects(this.bodies.map((b) => b.obj), true).find((x) => x.object.isMesh && x.object.visible && !x.object.userData.lookPart);
+    return h ? { point: h.point.clone(), object: h.object, distance: h.distance, normal: h.face?.normal?.clone().transformDirection(h.object.matrixWorld), face: h.face } : null;
+  }
+
+  /** Tell the walking collision (rebuilt now and then) what to leave out. */
+  markSkip() { if (this.app.collider) this.app.collider.userData.skip = this.skip; }
+
+  /** Where the carried point should be: on the ray from your eye through the crosshair (or the finger), at its distance. */
+  holdTarget(h, out) {
+    const cam = this.app.viewer.camera;
+    if (h.pos) {
+      const r = this.app.viewer.renderer.domElement.getBoundingClientRect();
+      _ray.origin.setFromMatrixPosition(cam.matrixWorld);
+      _ray.direction.set((h.pos.x - r.left) / r.width * 2 - 1, -(h.pos.y - r.top) / r.height * 2 + 1, 0.5).unproject(cam).sub(_ray.origin).normalize();
+    } else { _ray.origin.setFromMatrixPosition(cam.matrixWorld); cam.getWorldDirection(_ray.direction); }
+    return _ray.at(h.dist, out);
+  }
+
+  /** Carry: move the held point toward where you hold it (by speed, so it still bumps into walls and pushes things). */
+  carry(dt) {
+    const h = this.held;
+    if (!h?.b) return;
+    const rb = h.b.rb, t = rb.translation(), r = rb.rotation();
+    const at = _p.copy(h.local).applyQuaternion(_q.set(r.x, r.y, r.z, r.w)).add(t);
+    const v = this.holdTarget(h, new THREE.Vector3()).sub(at).multiplyScalar(Math.min(CARRY, 1 / dt));
+    if (v.length() > 40) v.setLength(40);
+    rb.setLinvel(v, true);
+    const w = rb.angvel(); rb.setAngvel({ x: w.x * 0.85, y: w.y * 0.85, z: w.z * 0.85 }, true); // (no spinning in your hand)
   }
 
   /** Rapier's shapes for obj (convex hulls of its meshes, around c0); returns its mass in kg. */
@@ -160,8 +239,8 @@ export class WalkPhysics {
       const reg = this.region;
       c.geometry.boundsTree.shapecast({
         intersectsBounds: (box) => box.intersectsBox(reg),
-        intersectsTriangle: (tri) => {
-          if (v.length >= MAX_STATIC * 9 || !reg.intersectsTriangle(tri)) return false;
+        intersectsTriangle: (tri, i) => {
+          if (v.length >= MAX_STATIC * 9 || !reg.intersectsTriangle(tri) || this.skip.has(objectForFace(c, i))) return false;
           v.push(tri.a.x, tri.a.y, tri.a.z, tri.b.x, tri.b.y, tri.b.z, tri.c.x, tri.c.y, tri.c.z);
           return false;
         },
@@ -180,7 +259,8 @@ export class WalkPhysics {
     const app = this.app, c = app.collider, p = app.player;
     if (!c) return null;
     _ray.origin.set(p.feet.x, p.feet.y + 0.2, p.feet.z); _ray.direction.set(0, -1, 0);
-    const hit = c.geometry.boundsTree.raycastFirst(_ray, THREE.DoubleSide, 0, 0.6);
+    this.markSkip();
+    const hit = firstHit(c, _ray, 0, 0.6);
     return hit ? objectForFace(c, hit.faceIndex) : null;
   }
 
@@ -192,13 +272,15 @@ export class WalkPhysics {
     if (!this.bodies.length || !this.world || dt <= 0) return;
     const frameDt = dt;
     dt = Math.min(dt, 1 / 20);
+    this.markSkip();
     this.updateStatic();
     const w = this.world;
     if (!noclip && this.feet0) {
       const col = this.playerCollider(player), f0 = this.feet0;
       col.setTranslation({ x: f0.x, y: f0.y + player.height / 2, z: f0.z });
       const want = { x: player.feet.x - f0.x, y: player.feet.y - f0.y, z: player.feet.z - f0.z };
-      this.cc.computeColliderMovement(col, want, R.QueryFilterFlags.EXCLUDE_FIXED);
+      const held = this.held?.b?.rb;
+      this.cc.computeColliderMovement(col, want, R.QueryFilterFlags.EXCLUDE_FIXED, undefined, held ? (c) => c.parent() !== held : undefined); // (what you carry doesn't block you)
       const got = this.cc.computedMovement();
       player.feet.set(f0.x + got.x, f0.y + got.y, f0.z + got.z);
       if (want.y < 0 && got.y > want.y + 1e-4) { player.velocity.y = 0; player.onGround = true; player.groundTime = 0; } // standing on one
@@ -206,7 +288,7 @@ export class WalkPhysics {
     }
     const n = Math.max(1, Math.ceil(dt * 60 - 0.01));
     w.timestep = dt / n;
-    for (let i = 0; i < n; i++) w.step();
+    for (let i = 0; i < n; i++) { this.carry(dt / n); w.step(); }
     const gy = this.app.groundY;
     for (const b of this.bodies) {
       const t = b.rb.translation();
@@ -273,21 +355,15 @@ export class WalkPhysics {
     for (const b of this.bodies) {
       const [p, q, s] = b.start;
       b.obj.position.copy(p); b.obj.quaternion.copy(q); b.obj.scale.copy(s); b.obj.updateMatrixWorld(true);
-      restoreCollide(b.meshes);
     }
+    this.skip.clear(); this.held = null;
     this.bodies = [];
     this.world?.free();
     this.world = null; this.cc = null; this.capsule = null; this.fixed = []; this.region = null; this.staticKey = null;
     if (n) {
-      this.app.scheduleColliderRebuild();
       this.app.toast(`${n === 1 ? 'The loose thing is' : `${n} loose things are`} back in place`, '', 1400);
     }
   }
-}
-
-/** Put back the meshes' walking collision as it was before Poke. */
-function restoreCollide(meshes) {
-  for (const [m, was] of meshes) { if (was === undefined) delete m.userData.noCollide; else m.userData.noCollide = was; }
 }
 
 /** Is a inside b (or b itself)? */

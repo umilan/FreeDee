@@ -256,11 +256,18 @@ export function runRepair(vs) {
 }
 
 async function repairWork(vs, tick) {
+  const undo = { revert: null }; // what Cancel puts back (the mesh as it was, the repainted texture)
+  try { return await repairSteps(vs, tick, undo); } catch (e) { if (e.name === 'Cancelled') undo.revert?.(); throw e; }
+}
+
+/** Repair's steps (Cancel can stop it until tick.commit()). */
+async function repairSteps(vs, tick, cancel) {
   const app = vs.app, d = vs.data();
   if (!d) return;
   const geom = d.geom, s = settings, r = await drive(analyzeSteps(geom), tick, 0, 0.4);
   await tick('Rebuilding the mesh…', 0.45);
   const before = geomState(geom);
+  cancel.revert = () => { setGeomState(geom, before); vs.changed(geom); vs.render?.(); };
   const n = r.n, m = r.m, I = geom.index.array;
   const weld = s.repairWeld && r.near > 0, clean = s.repairClean, flip = s.repairFlip, loose = s.repairLoose;
   // which faces stay, which turn
@@ -369,11 +376,12 @@ async function repairWork(vs, tick) {
       if (!changed) setGeomState(geom, { ...before, attrs: { ...before.attrs }, index: new THREE.BufferAttribute(geom.index.array.slice(), 1) }); // (holes.js writes into the index: keep the old one for ⌘Z)
       const push = app.pushUndo, tex = settings.vselTex;
       app.pushUndo = () => {}; settings.vselTex = !!s.repairTex; // (one ⌘Z: the fill's texture undo is folded in below)
-      try { const f = fillHoles(vs, loops, null); filled = f?.holes || 0; texUndo = f?.undoTex || null; textured = !!f?.textured; } catch (e) { console.warn('repair: fill holes', e); } finally { app.pushUndo = push; settings.vselTex = tex; }
+      try { const f = fillHoles(vs, loops, null); filled = f?.holes || 0; texUndo = f?.undoTex || null; textured = !!f?.textured; const back = cancel.revert; cancel.revert = () => { texUndo?.(); back(); }; } catch (e) { console.warn('repair: fill holes', e); } finally { app.pushUndo = push; settings.vselTex = tex; }
     }
   }
   if (!changed && !filled) { app.toast('Nothing to repair with the rows checked', '', 1800); return; }
   await tick('Updating the mesh…', 0.75);
+  tick.commit?.(); // (from here it finishes: Cancel is gone)
   const fin = geomState(geom);
   fin.index = new THREE.BufferAttribute(geom.index.array.slice(0, geom.index.count), 1);
   setGeomState(geom, fin); vs.changed(geom);

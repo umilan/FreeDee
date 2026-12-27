@@ -317,7 +317,7 @@ export class Session {
       id: e.source?.id, mpu: e.mpu, userScale: e.userScale, upAxis: e.upAxis,
       name: e.name, flat: !!e.flat, place: e.place?.toArray(), visible: e.wrapper.visible, hidden: hiddenPaths(e), locked: lockedPaths(e), fileLocked: !!e.wrapper.userData.locked, deleted: e.deleted || [], moved: movedPaths(e), measures: this.app.measure.serialize(e), notes: this.app.annotate?.serialize(e) || [], looks: serializeLooks(e), geos: this.app.meshSave?.list(e) || [], paints: this.app.paintSave?.list(e) || [], texs: this.app.texSave?.list(e) || [],
     }));
-    const entries = walkPhys ? walkPhys.atRest(all) : all(); // (loose things of walk mode's Poke: saved where they belong)
+    const entries = walkPhys ? walkPhys.atRest(all) : all(); // (loose things of walk mode's Grab: saved where they belong)
     const prev = this.readState();
     const project = this.app.projectTree?.() || [];
     try { localStorage.setItem(STATE_KEY, JSON.stringify({ ...prev, entries, project })); } catch { /* full/private */ }

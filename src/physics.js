@@ -60,6 +60,17 @@ export function buildCollider(root, extraGeoms = [], maxTris = 12_000_000) {
 }
 
 /** Map a hit's face back to the source object. */
+/** The things the walking collision leaves out (walk mode's Grab: they are elsewhere now), or null. */
+function skipOf(collider) { const s = collider?.userData.skip; return s && s.size ? s : null; }
+
+/** The nearest hit of a ray on the walking collision, leaving out what Grab took. */
+export function firstHit(collider, ray, near, far) {
+  const bt = collider.geometry.boundsTree, skip = skipOf(collider);
+  if (!skip) return bt.raycastFirst(ray, THREE.DoubleSide, near, far);
+  const hits = bt.raycast(ray, THREE.DoubleSide, near, far).sort((a, b) => a.distance - b.distance);
+  return hits.find((h) => !skip.has(objectForFace(collider, h.faceIndex))) || null;
+}
+
 export function objectForFace(collider, faceIndex) {
   const vi = collider.geometry.index.getX(faceIndex * 3);
   const parts = collider.userData.parts;
@@ -171,7 +182,7 @@ export class Player {
    * `lift` raises the bottom of the capsule (used to ignore small steps while moving sideways).
    */
   resolve(collider, feet, out, lift = 0) {
-    const r = this.radius;
+    const r = this.radius, skip = skipOf(collider);
     tmpSeg.start.set(feet.x, feet.y + lift + r, feet.z);
     tmpSeg.end.set(feet.x, feet.y + Math.max(this.height - r, lift + r), feet.z);
     if (collider) {
@@ -182,7 +193,8 @@ export class Player {
         let hit = false;
         collider.geometry.boundsTree.shapecast({
           intersectsBounds: (box) => box.intersectsBox(tmpBox),
-          intersectsTriangle: (tri) => {
+          intersectsTriangle: (tri, i) => {
+            if (skip && skip.has(objectForFace(collider, i))) return false; // (a thing walk mode's Grab took)
             const dist = tri.closestPointToSegment(tmpSeg, triPt, capPt);
             if (dist < r - 1e-5) {
               const depth = r - dist;
@@ -205,14 +217,14 @@ export class Player {
   /** Is the capsule free of geometry between heights y0 and y1 above `feet`? (room to stand up) */
   isClear(collider, feet, y0, y1) {
     if (!collider) return true;
-    const r = this.radius;
+    const r = this.radius, skip = skipOf(collider);
     tmpSeg.start.set(feet.x, feet.y + Math.max(y0, r), feet.z);
     tmpSeg.end.set(feet.x, feet.y + Math.max(y1 - r, y0, r), feet.z);
     tmpBox.makeEmpty(); tmpBox.expandByPoint(tmpSeg.start); tmpBox.expandByPoint(tmpSeg.end);
     tmpBox.min.addScalar(-r); tmpBox.max.addScalar(r);
     return !collider.geometry.boundsTree.shapecast({
       intersectsBounds: (box) => box.intersectsBox(tmpBox),
-      intersectsTriangle: (tri) => tri.closestPointToSegment(tmpSeg, triPt, capPt) < r * 0.95,
+      intersectsTriangle: (tri, i) => !(skip && skip.has(objectForFace(collider, i))) && tri.closestPointToSegment(tmpSeg, triPt, capPt) < r * 0.95,
     });
   }
 
@@ -221,7 +233,7 @@ export class Player {
     if (!collider) return null;
     probeRay.origin.set(feet.x, feet.y + above, feet.z);
     probeRay.direction.set(0, -1, 0);
-    const hit = collider.geometry.boundsTree.raycastFirst(probeRay, THREE.DoubleSide, 0, above + below);
+    const hit = firstHit(collider, probeRay, 0, above + below);
     if (!hit || (hit.face && Math.abs(hit.face.normal.y) < 0.6)) return null;
     return hit.point.y;
   }

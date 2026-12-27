@@ -28,7 +28,7 @@ export const DEFAULTS = {
   gyro: false,
   collisions: true,
   groundPlane: true,
-  walkDensity: 500,    // kg/m³ — what everything weighs for walk mode's Poke (one material for all, about wood)
+  walkDensity: 500,    // kg/m³ — what everything weighs for walk mode's Grab (one material for all, about wood)
   gravity: 50,         // m/s² — a bit stronger than Earth (9.81) feels snappier in games
   doubleSided: true,
   envPreset: 'day',
