@@ -415,7 +415,7 @@ export class TreePanel {
     if (o.userData.folder) return o.children.filter((c) => this.isItem(c)).flatMap((c) => this.rowsOf(c));
     const e = o.userData.entry;
     if (e) return e.inner.children;
-    const kids = o.children.filter((c) => !c.userData.measurePart && !c.userData.lookPart && !c.userData.symGhost); // a measurement's line / dots and look overlays are not layers
+    const kids = o.children.filter((c) => !c.userData.measurePart && !c.userData.lookPart && !c.userData.symGhost && !c.userData.island); // (island: walk mode's pieces, islands.js) // a measurement's line / dots and look overlays are not layers
     const pl = kids.find((c) => c.userData.symPlane);
     if (pl && this.app.objSym) return [...kids.filter((c) => c !== pl), pl, ...this.app.objSym.copiesOf(o)]; // Symmetry: originals, the mirror, the mirrored copies
     return kids;
@@ -467,7 +467,7 @@ export class TreePanel {
       let count = 0;
       for (const e of entries) {
         e.inner.traverse((o) => {
-          if (o === e.inner || o.userData.measurePart || o.userData.lookPart || (keep && !keep.has(o))) return;
+          if (o === e.inner || o.userData.measurePart || o.userData.lookPart || o.userData.island || (keep && !keep.has(o))) return;
           if ((o.name || '').toLowerCase().includes(this.query)) { if (count < 500) out.push(this.row(o, 0, true)); count++; }
         });
       }
@@ -649,7 +649,7 @@ export class TreePanel {
     if (this._scan) return this._scan;
     const byKind = Object.fromEntries(Object.keys(KINDS).map((k) => [k, []]));
     for (const e of this.app.models.entries) e.inner.traverse((o) => {
-      if (o === e.inner || o.userData.measurePart || o.userData.lookPart) return;
+      if (o === e.inner || o.userData.measurePart || o.userData.lookPart || o.userData.island) return;
       const k = this.kindOf(o);
       if (k) byKind[k].push(o);
     });
@@ -658,7 +658,7 @@ export class TreePanel {
 
   /** The filter kind of a layer (folders and files have none: they only hold things). */
   kindOf(o) {
-    const [ti] = typeIcon(o, o.children.some((c) => !c.userData.measurePart && !c.userData.lookPart));
+    const [ti] = typeIcon(o, o.children.some((c) => !c.userData.measurePart && !c.userData.lookPart && !c.userData.island));
     return ICON_KIND[ti] || null;
   }
 
@@ -739,7 +739,7 @@ export class TreePanel {
   /** Layers hidden by hand (eye off), not counting what isolation hides. */
   hiddenCount() {
     let n = 0;
-    for (const e of this.app.models.entries) e.inner.traverse((o) => { if (o !== e.inner && !o.visible && !o.userData.measurePart && !o.userData.lookPart) n++; });
+    for (const e of this.app.models.entries) e.inner.traverse((o) => { if (o !== e.inner && !o.visible && !o.userData.measurePart && !o.userData.lookPart && !o.userData.island) n++; });
     for (const t of this.topLevel()) t.traverse((o) => { if (o.userData.folder && !o.visible) n++; });
     return n;
   }

@@ -4141,7 +4141,7 @@ class App {
     const cam = this.viewer.camera;
     const was = this.mode.orbit;
     this.mode.orbit = on;
-    if (was && !on) this.enterWalkUI();
+    if (was && !on) { this.enterWalkUI(); if (this.walkPhys?.islands.splitAll()) this.rebuildCollider(false); } // Detachable meshes in pieces (islands.js)
     if (!was && on) this.leaveWalkUI();
     this.orbit.enabled = on;
     this.input.orbitView = on;

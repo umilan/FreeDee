@@ -69,7 +69,7 @@ function hiddenPaths(entry) {
   const out = [];
   const walk = (o, path) => {
     o.children.forEach((c, i) => {
-      if (c.userData.measure || c.userData.lookPart) return; // measurements are saved separately (with their own visibility)
+      if (c.userData.measure || c.userData.lookPart || c.userData.island) return; // (island: walk mode's pieces of a Detachable mesh, islands.js) measurements are saved separately (with their own visibility)
       const p = path ? `${path}/${i}` : String(i);
       if (!c.visible) out.push(p);
       walk(c, p);
@@ -195,7 +195,7 @@ function lockedPaths(entry) {
   const out = [];
   const walk = (o, path) => {
     o.children.forEach((c, i) => {
-      if (c.userData.measure || c.userData.lookPart) return;
+      if (c.userData.measure || c.userData.lookPart || c.userData.island) return;
       const p = path ? `${path}/${i}` : String(i);
       if (c.userData.locked) out.push(p);
       walk(c, p);

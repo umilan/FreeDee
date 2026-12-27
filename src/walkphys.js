@@ -17,6 +17,7 @@ import { objectForFace, firstHit } from './physics.js';
 import { runBusy } from './busy.js';
 import { behaviourOfMesh, hasSolid, isDetachable } from './behave.js';
 import { Impacts } from './impacts.js';
+import { Islands } from './islands.js';
 
 const G = 9.81;              // m/s²
 const STEP_ON = 0.15;        // m (× person size): you step onto loose things lower than this
@@ -60,6 +61,7 @@ export class WalkPhysics {
     this.pieces = [];      // shattered faces: { mesh, rb }
     this.pieceSet = new Set(); // their rigid bodies' handles (you walk through them)
     this.impacts = new Impacts(app);
+    this.islands = new Islands(app); // Detachable meshes in pieces while walking (islands.js)
     this.bind();
   }
 
@@ -153,7 +155,7 @@ export class WalkPhysics {
   fixedDetachables() {
     if (!this.detList) {
       this.detList = [];
-      for (const e of this.app.models.entries) e.inner?.traverse((m) => { if (m.isMesh && !m.userData.lookPart && m.visible !== false && isDetachable(m)) this.detList.push(m); });
+      for (const e of this.app.models.entries) e.inner?.traverse((m) => { if (m.isMesh && !m.userData.lookPart && !m.userData.splitIslands && m.visible !== false && isDetachable(m)) this.detList.push(m); });
     }
     if (!this.detList.length) return this.detList;
     const key = `${this.bodies.length}|${this.knocking?.size || 0}`; // (what is in place changes only when bodies come or go)
@@ -181,7 +183,7 @@ export class WalkPhysics {
   bendables() {
     if (!this.bendList) {
       this.bendList = [];
-      for (const e of this.app.models.entries) e.inner?.traverse((m) => { if (m.isMesh && !m.userData.lookPart && m.visible !== false && behaviourOfMesh(m) === 'bendable') this.bendList.push(m); });
+      for (const e of this.app.models.entries) e.inner?.traverse((m) => { if (m.isMesh && !m.userData.lookPart && !m.userData.splitIslands && m.visible !== false && behaviourOfMesh(m) === 'bendable') this.bendList.push(m); });
     }
     return this.bendList;
   }
@@ -701,7 +703,8 @@ export class WalkPhysics {
   reset() {
     this.detList = null; this.bendList = null;
     this.app.gun?.reset();
-    if (this.impacts.restore()) this.app.scheduleColliderRebuild?.(); // shattered and dented meshes back as they were
+    const dented = this.impacts.restore(); // shattered and dented meshes back as they were
+    if (this.islands.restore() || dented) this.app.scheduleColliderRebuild?.(); // (Detachable meshes whole again)
     for (const pc of [...this.pieces]) this.dropPiece(pc);
     this.pieceGroup?.removeFromParent();
     if (!this.bodies.length && !this.world) return;

@@ -11,7 +11,7 @@ import { icon } from './icons.js';
 const DRAG = 'application/x-freedee-material';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const isMesh = (m) => m.isMesh && !m.userData.lookPart && !m.userData.measurePart && !m.userData.symPlane;
+const isMesh = (m) => m.isMesh && !m.userData.lookPart && !m.userData.measurePart && !m.userData.symPlane && !m.userData.island;
 const thumbs = new WeakMap(); // texture image → data URL
 
 /** A small picture of a texture (null when it can't be drawn, e.g. compressed). */
