@@ -31,10 +31,12 @@ const SWING = 2.5;           // 1/s: how fast a carried thing's swinging dies do
 const KNOCK_MAX = 3;         // m (× person size): the Gun knocks loose only things smaller than this
 const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
+const PIECE_LIFE = 5;          // s: shattered pieces are removed this long after they break off
+const PIECE_FADE = 0.5;        // s: shrinking away before that
 const HIT_DETACH_AT = 1.5;    // m/s: a loose thing that stops faster than this knocks off the Detachable parts it hit
 const DETACH_AT = 3;         // m/s: Detachable parts come off a thing that stops faster than this
 const BREAK_AT = 3;          // m/s: a Breakable thing that stops faster than this shatters where it hit (all of it from 3 × this: a fall of ~4 m)
-const _ray = new THREE.Ray(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1);
+const _ray = new THREE.Ray(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _sc = new THREE.Vector3();
 
 let R = null; // the Rapier module, once loaded
 async function rapier() {
@@ -224,7 +226,7 @@ export class WalkPhysics {
       mesh.position.copy(p.centre); mesh.updateMatrix();
       Object.assign(mesh.userData, { shard: true, noCollide: true });
       this.pieceGroup.add(mesh);
-      this.pieces.push({ mesh, rb });
+      this.pieces.push({ mesh, rb, born: performance.now() });
       this.pieceSet.add(rb.handle);
     }
     while (this.pieces.length > MAX_SHARDS) this.dropPiece(this.pieces[0]);
@@ -237,6 +239,7 @@ export class WalkPhysics {
     this.pieceSet.delete(pc.rb.handle);
     this.world?.removeRigidBody(pc.rb);
     pc.mesh.removeFromParent(); pc.mesh.geometry.dispose();
+    this.staticKey = null; // (the floor around them)
   }
 
   /** You (kg): a person whose eyes are at your eye height — height ≈ eye / 0.936, weight = 22 · height². */
@@ -501,11 +504,13 @@ export class WalkPhysics {
       }
       this.landing(b);
     }
+    const now = performance.now();
     for (const pc of [...this.pieces]) {
-      const t = pc.rb.translation(), r = pc.rb.rotation();
-      if (gy != null && t.y < gy - 200) { this.dropPiece(pc); continue; }
-      if (pc.rb.isSleeping()) continue;
-      pc.mesh.matrix.compose(_p.set(t.x, t.y, t.z), _q.set(r.x, r.y, r.z, r.w), _one);
+      const t = pc.rb.translation(), r = pc.rb.rotation(), age = (now - pc.born) / 1000;
+      if ((gy != null && t.y < gy - 200) || age >= PIECE_LIFE) { this.dropPiece(pc); continue; } // (gone after PIECE_LIFE s: less to simulate and draw)
+      const fade = age > PIECE_LIFE - PIECE_FADE ? (PIECE_LIFE - age) / PIECE_FADE : 1; // shrinks away in its last half second
+      if (pc.rb.isSleeping() && fade === 1) continue;
+      pc.mesh.matrix.compose(_p.set(t.x, t.y, t.z), _q.set(r.x, r.y, r.z, r.w), fade === 1 ? _one : _sc.setScalar(Math.max(0.01, fade)));
       pc.mesh.matrixWorldNeedsUpdate = true;
     }
   }
