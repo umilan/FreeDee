@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { settings } from './settings.js';
 import { firstHit, objectForFace } from './physics.js';
+import { PIECE_LIFE, PIECE_FADE } from './walkphys.js';
 import { behaviourOfMesh, isDetachable } from './behave.js';
 
 const SPEED = 40;         // m/s: a ball leaving the gun
@@ -18,7 +19,8 @@ const RADIUS = 0.025;     // m (× person size)
 const MASS = 0.25;        // kg: a ball (what it pushes with: MASS × speed)
 const RATE = 0.14;        // s between balls while the button is held
 const BOUNCE = 0.35;      // the share of its speed a ball keeps bouncing off (across the surface: 0.8)
-const LIFE = 6;           // s a ball lies still before it goes
+const FLY_MAX = 3;        // s: a ball that hits nothing (into the sky) goes after this
+// (a ball that hit something goes PIECE_LIFE s later, shrinking in the last PIECE_FADE s — as shattered pieces do)
 const MAX_BALLS = 80;
 const SHATTER_R = 0.18;   // m (× person size): the faces this close to the hit come off
 const DENT_R = 0.16;      // m (× person size): how wide a dent is
@@ -29,7 +31,7 @@ const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _ray = new THREE.Ray()
 export class WalkGun {
   constructor(app) {
     this.app = app;
-    this.balls = [];          // { mesh, v, rest (s lying still) }
+    this.balls = [];          // { mesh, v, age (s), hit (s since its first hit, or null), r }
     this.firing = null;       // { pos (null: the crosshair), id, t (s to the next ball) }
     this.group = new THREE.Group(); this.group.name = 'Gun balls';
     this.geo = new THREE.SphereGeometry(1, 12, 8);
@@ -73,7 +75,7 @@ export class WalkGun {
     mesh.userData.noCollide = true;
     mesh.position.copy(_o).addScaledVector(_d, r * 4);
     this.group.add(mesh);
-    const ball = { mesh, v: _d.clone().multiplyScalar(SPEED * Math.sqrt(this.scale)), rest: 0, r };
+    const ball = { mesh, v: _d.clone().multiplyScalar(SPEED * Math.sqrt(this.scale)), age: 0, hit: null, r }; // (hit: s since it first hit something)
     this.balls.push(ball);
     while (this.balls.length > MAX_BALLS) this.remove(this.balls[0]);
     app.viewer.requestRender?.();
@@ -97,7 +99,11 @@ export class WalkGun {
 
   /** One ball's frame: fly (in short steps, so it never jumps through a wall), bounce, roll, rest, go. */
   move(b, dt) {
-    if (b.still) { if ((b.rest += dt) > LIFE) this.remove(b); else if (b.rest > LIFE - 1) b.mesh.scale.setScalar(b.r * (LIFE - b.rest)); return; }
+    b.age += dt;
+    if (b.hit != null) b.hit += dt;
+    if ((b.hit ?? 0) >= PIECE_LIFE || b.age >= FLY_MAX) { this.remove(b); return; } // gone: half a second after it hit (as shattered pieces), or flown off
+    if (b.hit > PIECE_LIFE - PIECE_FADE) b.mesh.scale.setScalar(b.r * Math.max(0.01, (PIECE_LIFE - b.hit) / PIECE_FADE));
+    if (b.still) return;
     const p = b.mesh.position;
     let left = dt;
     for (let i = 0; i < 4 && left > 1e-5; i++) {
@@ -113,6 +119,7 @@ export class WalkGun {
       const n = hit.normal;
       if (n.dot(_d) > 0) n.negate();
       const vn = b.v.dot(n);
+      b.hit ??= 0;
       if (sp > 3) this.impact(hit, b.v.clone());
       b.v.addScaledVector(n, -vn); // along the surface
       b.v.multiplyScalar(0.8).addScaledVector(n, -vn * BOUNCE);

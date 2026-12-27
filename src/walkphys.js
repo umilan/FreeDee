@@ -32,8 +32,8 @@ const KNOCK_MAX = 3;         // m (× person size): the Gun knocks loose only th
 const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
 const GROUND_HALF = 50;        // m: half the ground plate's thickness (very hard: nothing passes through)
-const PIECE_LIFE = 0.5;        // s: shattered pieces are removed this long after they break off
-const PIECE_FADE = 0.2;        // s: shrinking away before that
+export const PIECE_LIFE = 0.5; // (Gun balls too: gun.js)        // s: shattered pieces are removed this long after they break off
+export const PIECE_FADE = 0.2;        // s: shrinking away before that
 const HIT_BEND_AT = 2;        // m/s: a loose thing that stops faster than this dents the Bendable things it hit
 const HIT_DENT_MIN = 0.07, HIT_DENT_MAX = 0.4, HIT_R_MIN = 0.22, HIT_R_MAX = 1.2; // m (× person size): a thing's dent — always more than a Gun ball's (0.05 deep, 0.16 wide)
 const HIT_DETACH_AT = 1.5;    // m/s: a loose thing that stops faster than this knocks off the Detachable parts it hit
