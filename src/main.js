@@ -1534,8 +1534,7 @@ class App {
     this.rail?.sync(); // (tablets: the rail's lit item)
     this.fab?.sync?.(); // (the keyboard button's Points / Edges / Faces)
     const walking = !this.mode.orbit && this.models.entries.length > 0;
-    $('#crosshair').hidden = this.mode.orbit || !(this.input.locked || this.walkGun); // (touch: the Gun aims at it)
-    $('#touch-ui').classList.toggle('gun', !!this.walkGun && !this.mode.orbit); // the Fire button (touch)
+    this.syncActionButton(); // (touch: the walk tool's button, and the crosshair it aims with)
     $('#toolbar').hidden = walking;
     $('#walkbar').hidden = !walking;
     document.body.classList.toggle('walking', walking); // corner buttons: bare white icons over the scene
@@ -1677,8 +1676,7 @@ class App {
     const noCard = hasContent || !!this.blankProject; // (New file: an empty project, not the welcome card)
     if ($('#welcome').hidden !== noCard) { $('#welcome').hidden = noCard; if (this._loadingOn) this.placeLoadingCard(true); }
     $('#app').classList.toggle('has-model', hasContent);
-    $('#crosshair').hidden = this.mode.orbit || !(this.input.locked || this.walkGun); // (touch: the Gun aims at it)
-    $('#touch-ui').classList.toggle('gun', !!this.walkGun && !this.mode.orbit);
+    this.syncActionButton(); // (touch: the walk tool's button, and the crosshair it aims with)
     const hint = $('#hint');
     if (!hasContent) hint.hidden = true;
     else if (this.pegman?.armed) { hint.hidden = false; hint.innerHTML = `${isTouch ? 'Tap' : 'Click'} on the model where you want to stand · <b>Esc</b> to cancel`; }
@@ -1686,7 +1684,7 @@ class App {
     else if (this.matPick) { hint.hidden = false; hint.innerHTML = `${isTouch ? 'Tap' : 'Click'} an object to use its material · <b>Esc</b> to cancel`; }
     else if (this.mode.orbit) hint.hidden = true; // select mode: no hint over the view (see Help)
     else if (this.tool === 'pick') { hint.hidden = false; hint.innerHTML = `${isTouch ? 'Tap' : 'Click'} an object to select it`; }
-    else if (isTouch) { hint.hidden = this.hintDismissed; hint.innerHTML = 'Left stick: move · drag: look · buttons: jump · Fire (Gun: at the crosshair) · Shift run · fly · no-clip · gyro'; }
+    else if (isTouch) { hint.hidden = this.hintDismissed; hint.innerHTML = 'Left stick: move · drag: look · buttons: the walk tool at the crosshair (Select, Grab, Fire…) · jump · Shift run · fly · no-clip · gyro'; }
     else hint.hidden = true; // walking on desktop: shortcuts are in Settings → Walk
     this.updateToolbarState();
     this.syncWalkTab();
@@ -3291,6 +3289,18 @@ class App {
     const under = this.walkPhys.underPlayer(), has = (a, b) => { for (let o = a; o; o = o.parent) if (o === b) return true; return false; };
     if (under && has(under, t) && !has(under, obj)) { let c = obj; while (c !== t && c.parent && !has(under, c.parent)) c = c.parent; t = c; }
     return t;
+  }
+
+  /** Touch's action button: named for the walk tool (none with Nothing); the crosshair shows while it is there. */
+  syncActionButton() {
+    const walking = !this.mode.orbit;
+    const name = !walking ? '' : this.walkGun && !this.tool ? 'Fire' : this.walkGrab && !this.tool ? 'Grab'
+      : this.tool === 'paint' ? 'Paint' : this.tool === 'measure' ? 'Measure' : this.tool === 'annotate' ? 'Note' : this.tool ? '' : this.walkNoTool ? '' : 'Select';
+    const b = document.querySelector('#touch-buttons [data-act="action"]');
+    if (b && b.textContent !== name && name) b.textContent = name;
+    document.querySelector('#touch-ui')?.classList.toggle('tooled', !!name);
+    document.querySelector('#touch-ui')?.classList.toggle('firing', name === 'Fire');
+    $('#crosshair').hidden = !walking || !(this.input.locked || (this.isTouch && name));
   }
 
   /** Walking / flying with the walk bar's Nothing (0): no hovering, no selecting, no outlines — just walking. */

@@ -7,16 +7,21 @@ const euler = new THREE.Euler();
 const q0 = new THREE.Quaternion();
 const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -90° around X
 
+const VPRESS_ID = 9071; // the action button's synthetic pointer
+
 export class Input extends EventTarget {
+  get locked() { return this._locked || !!this.virtualLock; }
+  set locked(v) { this._locked = v; }
+
   constructor(canvas, touchRoot) {
     super();
     this.canvas = canvas;
     this.keys = new Set();
     this.look = { dx: 0, dy: 0 };      // accumulated look delta in "mouse pixels"
     this.joy = new THREE.Vector2();      // joystick -1..1 (x right, y forward)
-    this.touchHeld = { up: false, down: false, jump: false, fire: false }; // (fire: the Gun's button: gun.js)
+    this.touchHeld = { up: false, down: false, jump: false };
     this.runToggle = false;
-    this.locked = false;
+    this._locked = false; // the mouse captured (pointer lock); locked also while the action button hands out a press
     this.toolActive = false;             // when true, clicks go to the tool instead of pointer-lock
     this.gyro = { active: false, alpha: 0, beta: 0, gamma: 0, screen: 0, has: false };
 
@@ -295,7 +300,7 @@ export class Input extends EventTarget {
 
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked;
-      this.locked = document.pointerLockElement === c;
+      this._locked = document.pointerLockElement === c;
       // a lock asked for while walking can arrive after the switch to the 3D view: give the mouse back
       if (this.locked && this.orbitView) { this.exitLock(); return; }
       this.emit('lock', this.locked);
@@ -355,15 +360,34 @@ export class Input extends EventTarget {
         e.preventDefault(); b.classList.add('pressed');
         if (act === 'up' || act === 'down') this.touchHeld[act] = true;
         else if (act === 'jump') { this.touchHeld.jump = true; this.emit('action', 'jump'); }
-        else if (act === 'fire') this.touchHeld.fire = true;
+        else if (act === 'action') this.virtualPress(true);
         else if (act === 'noclip') this.emit('action', 'toggleNoclip');
         else if (act === 'run') { this.runToggle = !this.runToggle; b.classList.toggle('on', this.runToggle); }
       });
       // iOS asks for motion permission only from a click (a full tap), not from pointerdown
       if (act === 'gyro') b.addEventListener('click', () => this.emit('action', 'toggleGyro'));
-      const rel = () => { b.classList.remove('pressed'); if (act === 'up' || act === 'down' || act === 'jump' || act === 'fire') this.touchHeld[act] = false; };
+      const rel = () => { b.classList.remove('pressed'); if (act === 'up' || act === 'down' || act === 'jump') this.touchHeld[act] = false; if (act === 'action') this.virtualPress(false); };
       b.addEventListener('pointerup', rel); b.addEventListener('pointercancel', rel); b.addEventListener('pointerleave', rel);
     }
+  }
+
+  /**
+   * Touch's action button (walking): a captured mouse's left button, pressed (down) or let go, at the crosshair —
+   * every walk tool already answers that (Select / Measure / Note: a click; Grab: hold to carry; Paint: hold to
+   * spray; Gun: hold to fire). The press is a synthetic mouse pointerdown on the canvas, seen as captured.
+   */
+  virtualPress(down) {
+    const c = this.canvas, r = c.getBoundingClientRect();
+    if (down === !!this._vpress) return;
+    this._vpress = down;
+    const ev = (type) => new PointerEvent(type, { pointerType: 'mouse', pointerId: VPRESS_ID, isPrimary: true, button: 0, buttons: down ? 1 : 0, bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+    if (!down) { c.dispatchEvent(ev('pointerup')); return; }
+    // no tool took the press (Grab, Gun, Paint: capture listeners that stop it): it is a click at the crosshair, and
+    // it goes no further (a click that leaves walk mode would else reach the 3D view's controls, mid-event)
+    const take = (e) => { if (e.pointerId !== VPRESS_ID) return; e.stopImmediatePropagation(); e.preventDefault(); this.emit('click', { center: true }); };
+    c.addEventListener('pointerdown', take, true);
+    this.virtualLock = true; // (just while the press is handed out: the handlers ask input.locked)
+    try { c.dispatchEvent(ev('pointerdown')); } finally { this.virtualLock = false; c.removeEventListener('pointerdown', take, true); }
   }
 
   // ---------------- gyroscope ----------------
