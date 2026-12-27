@@ -63,7 +63,7 @@ export class LibraryHub {
       } else if (a.kind === 'textures') {
         const t = this.targets(at); if (!t) return;
         app.toast(`Downloading ${a.name}…`, '', 1500);
-        await app.useTextureFile(app.matTargets(t), await phColorFile(a.id, a.name), { own: true });
+        await app.useTextureFile(app.matTargets(t), await phColorFile(a.id, a.name), { own: true, phId: a.id }); // (with its normal and ARM images)
       } else if (a.kind === 'icons') {
         const files = [{ path: '', file: await iconFile(a.id) }];
         files[0].path = files[0].file.name;

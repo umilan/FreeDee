@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { idbGet, idbPut, idbDel, idbKeys, referencedGeoKeys } from './session.js';
 import { gifTexture, adoptGifClone } from './gifanim.js';
+import { phExtraMaps } from './polyhaven.js';
 
 const fresh = new Set(); // keys stored in this visit (not dropped before a state refers to them)
 
@@ -14,9 +15,9 @@ export class TexSave {
   constructor(app) { this.app = app; }
 
   /** Store the chosen image file; returns its key (null: no storage — the texture then lasts this visit only). */
-  async store(file) {
+  async store(file, phId = null) { // (phId: a Poly Haven texture — its bump and shine images come again from there)
     const key = `tex:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-    try { await idbPut(key, { blob: file, name: file.name, type: file.type }); } catch { return null; }
+    try { await idbPut(key, { blob: file, name: file.name, type: file.type, ...(phId ? { phId } : {}) }); } catch { return null; }
     fresh.add(key);
     return key;
   }
@@ -30,6 +31,7 @@ export class TexSave {
       try { tex = await new THREE.TextureLoader().loadAsync(url); } catch { return null; } finally { URL.revokeObjectURL(url); }
     }
     tex.name = rec.name; tex.colorSpace = THREE.SRGBColorSpace;
+    if (rec.phId) tex.userData.phId = rec.phId;
     tex.anisotropy = this.app.viewer.renderer.capabilities.getMaxAnisotropy();
     return tex;
   }
@@ -61,16 +63,17 @@ export class TexSave {
   async restore(entry, list = []) {
     if (!list?.length) return;
     const at = (path) => { let o = entry.inner; for (const i of String(path).split('/')) { o = o?.children[+i]; if (!o) break; } return o || null; };
-    const texs = new Map(), made = new Map();
+    const texs = new Map(), made = new Map(), extras = new Map();
     for (const { path, slot = 0, key } of list) {
       const o = at(path);
       if (!o?.isMesh) continue;
       if (!texs.has(key)) { let rec = null; try { rec = await idbGet(key); } catch { /* no storage */ } texs.set(key, rec?.blob ? await this.load(rec) : null); }
       const tex = texs.get(key);
       if (!tex) continue;
+      if (tex.userData.phId && !tex.userData.extra) tex.userData.extra = 1, extras.set(tex, await phExtraMaps(tex.userData.phId));
       const base = o.userData.origMaterial ?? o.material, arr = Array.isArray(base), mats = arr ? base.slice() : [base], m = mats[slot];
       if (!m || !('map' in m)) continue;
-      if (!made.has(m)) made.set(m, putTexture(m, tex, key, entry));
+      if (!made.has(m)) made.set(m, putTexture(m, tex, key, entry, extras.get(tex)));
       mats[slot] = made.get(m);
       const nb = arr ? mats : mats[0];
       const showing = o.material === base;
@@ -84,7 +87,7 @@ export class TexSave {
  * A copy of material m with tex as its map, sitting as the old map did (glTF / USD textures are not flipped; with
  * no old map: repeating, the colour white so the image shows as it is). Used by Replace texture and restore.
  */
-export function putTexture(m, tex, key, entry) {
+export function putTexture(m, tex, key, entry, extra = null) { // (extra: { normal, arm } of a Poly Haven texture)
   const c = m.clone(), t = tex.clone();
   adoptGifClone(t); // (an animated GIF: the copy plays too)
   if (key) t.userData.texKey = key;
@@ -94,5 +97,15 @@ export function putTexture(m, tex, key, entry) {
   else { t.wrapS = t.wrapT = THREE.RepeatWrapping; if (c.color) c.color.set(0xffffff); }
   t.needsUpdate = true;
   c.map = t; c.needsUpdate = true;
+  // a Poly Haven texture's bumps and shine, sitting as its colour does; another texture takes them away again
+  const mine = (x) => x?.userData?.phId;
+  if (mine(c.normalMap)) c.normalMap = null;
+  if (mine(c.roughnessMap)) { c.roughnessMap = c.metalnessMap = c.aoMap = null; c.roughness = c.userData.phRough ?? c.roughness; c.metalness = c.userData.phMetal ?? c.metalness; }
+  const fit = (x) => { const y = x.clone(); for (const k of ['wrapS', 'wrapT', 'rotation', 'channel', 'flipY']) y[k] = t[k]; y.repeat.copy(t.repeat); y.offset.copy(t.offset); y.center.copy(t.center); y.needsUpdate = true; return y; };
+  if (extra?.normal && 'normalMap' in c) { c.normalMap = fit(extra.normal); c.normalScale?.set(1, 1); }
+  if (extra?.arm && 'roughnessMap' in c) {
+    c.userData.phRough = c.roughness; c.userData.phMetal = c.metalness; // (back to these without it)
+    c.roughnessMap = c.aoMap = fit(extra.arm); c.metalnessMap = c.roughnessMap; c.roughness = 1; c.metalness = 1;
+  }
   return c;
 }

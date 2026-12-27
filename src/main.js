@@ -1,4 +1,5 @@
 // FreeDee — app wiring: loading, walking, UI.
+import { phExtraMaps } from './polyhaven.js';
 import { setSvgChooser, askSvg } from './svgimport.js';
 import { PaintSave } from './paintsave.js';
 import { TexSave, putTexture } from './texsave.js';
@@ -4107,14 +4108,15 @@ class App {
       tex.name = file.name;
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = this.viewer.renderer.capabilities.getMaxAnisotropy();
-      const texKey = await this.texSave.store(file); // kept with the session (texsave.js)
+      const texKey = await this.texSave.store(file, opts.phId); // kept with the session (texsave.js)
+      const extra = opts.phId ? await phExtraMaps(opts.phId) : null; // (a Poly Haven texture: its bumps and shine too)
       const made = new Map(), entries = new Set(), before = this.matState(sel);
       let n = 0;
       if (opts.own) for (const o of sel) o.traverse((x) => { if (x.userData.look?.mode === 'copy') { delete x.userData.look; delete x.userData.paintMat; } }); // (Library → Textures: on the object's own material, not a picked one over it)
       const swap = (m, e) => {
         if (!m || !('map' in m)) return m;
         if (made.has(m)) return made.get(m);
-        const c = putTexture(m, tex, texKey, e); // (texsave.js: sitting as the old texture did)
+        const c = putTexture(m, tex, texKey, e, extra); // (texsave.js: sitting as the old texture did)
         made.set(m, c);
         return c;
       };

@@ -4,7 +4,8 @@
 //   red, green and blue — just how three.js reads them) as a library material 'ph:<id>' — a 'copy' look like the
 //   app's own (matlib.js), so it is kept with the session (by its id: the images come again from Poly Haven, the
 //   browser keeps them) and one ⌘Z. The material is there at once in plain white; its images follow when loaded.
-// - a texture: only the colour image, as a file (Replace texture: stored with the session like a chosen image).
+// - a texture: the colour image as a file (Replace texture: stored with the session like a chosen image), with its
+//   normal and ARM images on the same material (phExtraMaps; fetched again on reload by the texture's Poly Haven id).
 import * as THREE from 'three';
 import { settings } from './settings.js';
 
@@ -42,6 +43,23 @@ export async function phColorFile(id, name) {
   if (!r.ok) throw new Error(`Download failed (${r.status})`);
   const blob = await r.blob();
   return new File([blob], `${(name || id).replace(/[\\/:*?"<>|]+/g, ' ')} (Poly Haven).jpg`, { type: blob.type || 'image/jpeg' });
+}
+
+const EXTRA = new Map();
+/**
+ * The bump and shine images of texture id ({ normal, arm } loaded textures; a missing one null), for Library →
+ * Textures: they go with its colour image (texsave.js putTexture), so the texture looks like the material.
+ */
+export function phExtraMaps(id) {
+  if (!EXTRA.has(id)) EXTRA.set(id, (async () => {
+    const urls = await phFiles(id), out = {};
+    await Promise.all(['normal', 'arm'].map(async (k) => {
+      out[k] = urls[k] ? await new THREE.TextureLoader().loadAsync(urls[k]).catch(() => null) : null;
+      if (out[k]) { out[k].userData.phId = id; out[k].anisotropy = 8; }
+    }));
+    return out;
+  })().catch((e) => { EXTRA.delete(id); console.warn('Poly Haven maps', id, e); return {}; }));
+  return EXTRA.get(id);
 }
 
 const pretty = (id) => id.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
