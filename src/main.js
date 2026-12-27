@@ -2112,7 +2112,7 @@ class App {
       ${pts ? `<div class="row"><label>Points</label><span class="val">${pts.toLocaleString()}</span></div>` : ''}
       ${this.gizmo.panelHtml(this.primPanel.panelHtml(sel) + this.textTool.panelHtml(sel))}
       <div id="tool-slot-anchor" class="sec-slot"></div>
-      ${allMeas || sel.every((x) => x.userData.symPlane) ? (sel.every((x) => x.userData.symPlane) ? '<p class="muted">Move or turn the mirror (gizmo) — the mirrored copy follows it.</p>' : '') : `<div class="divider"></div><div class="section-title mat-head">${nMat === 1 ? 'Material' : 'Materials'} <span class="sec-count" title="${nMat} different material${nMat === 1 ? '' : 's'} in the selection (and inside it)">(${nMat})</span><span class="sec-acts">${this.materialActs(sel)}</span></div>${this.lookRows(sel)}`}
+      ${allMeas || sel.every((x) => x.userData.symPlane) ? (sel.every((x) => x.userData.symPlane) ? '<p class="muted">Move or turn the mirror (gizmo) — the mirrored copy follows it.</p>' : '') : `<div class="divider"></div><div class="section-title mat-head">${nMat === 1 ? 'Material' : 'Materials'} <span class="sec-count" title="${nMat} different material${nMat === 1 ? '' : 's'} in the selection (and inside it)">(${nMat})</span><span class="sec-acts">${this.materialActs(sel)}</span></div>${this.lookRows(sel)}${this.behaveMeshes(sel).length ? `<div class="divider"></div><div class="section-title int-head" title="What the selection does in walk mode when things happen to it — hits, falls, the Gun">Interactivity</div>${behaviourRowHtml(this.behaveMeshes(sel))}` : ''}`}
       ${allMeas ? '' : this.healer.panelHtml(sel)}
       <div class="divider"></div><div class="section-title">Actions</div>
       <div class="btn-row">
@@ -2457,7 +2457,7 @@ class App {
     else if (cat === 'more') sub = `<div class="row"><label>Style</label><button type="button" class="btn small look-more-btn" title="Change the style">${esc(info.label)} …</button></div>`;
     const col = same && info.color ? (looks[0].color || info.color) : null;
     // one box: the kind, its options, Adjust and the texture's placing (parts split by lines, not boxes of their own)
-    return `${this.materialRow(sel)}${behaviourRowHtml(this.behaveMeshes(sel))}<div class="mat-box">${top}${sub ? `<div class="subgroup look-sub">${sub}
+    return `${this.materialRow(sel)}<div class="mat-box">${top}${sub ? `<div class="subgroup look-sub">${sub}
       ${col ? `<div class="row"><label>Colour</label></div><div id="sel-look-color" data-value="${col}" data-default="${info.color}"></div>` : ''}</div>` : ''}${same && (cat === 'texture' || cat === 'solid' || cat === 'shader') ? this.adjustRows(sel, cat, cur) : this.flipRowHtml(sel)}</div>`;
   }
 

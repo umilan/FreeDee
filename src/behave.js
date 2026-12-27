@@ -98,7 +98,7 @@ export function setBehaviour(app, meshes, b) {
   app.toast(name ? `Behaviour: ${name}` : 'Behaviour cleared', '', 1200);
 }
 
-/** The Material section's Behaviour row: one of Bendable / Breakable / Solid, and Detachable on top of Bendable or Breakable (a click on a lit one clears it). */
+/** The Interactivity section's Behaviour row: one of Bendable / Breakable / Solid, and Detachable on top of Bendable or Breakable (a click on a lit one clears it). */
 export function behaviourRowHtml(meshes) {
   const cur = behaviourOf(meshes), det = detachOf(meshes);
   const lit = (id) => (id === 'detachable' ? det === true : id === cur);

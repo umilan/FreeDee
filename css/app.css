@@ -1678,7 +1678,7 @@ body.tablet .side-toggle { display: none; }
 #tab-design.pane-design :is(#design-scene, #tool-slot) { display: none; }
 /* Object without the material, Material only the material */
 #tab-design.pane-material :is(#design-models, #design-scene, #tool-slot) { display: none; }
-#tab-design.pane-material #design-selection > :not(.mat-head, .mat-head + .section-body) { display: none; }
+#tab-design.pane-material #design-selection > :not(.mat-head, .mat-head + .section-body, .int-head, .int-head + .section-body) { display: none; }
 #tab-design.pane-scene :is(#design-selection, #design-models, #tool-slot) { display: none; }
 #tab-design.pane-tool :is(#design-models, #design-scene) { display: none; }
 /* Tool: only the tool slots (sec-slot), and in mesh edit the Select tool section (its title: .tool-head) */
@@ -2198,7 +2198,7 @@ body.phone-up #tab-design.bar-under-head > :is(#rail-bar-tools, #rail-tools) { d
 /* desktop: Design, Material and Scene are tabs of the right panel — each shows its part of the Design section */
 #tab-design.dp-design #design-scene { display: none; }
 #tab-design.dp-material :is(#design-models, #design-scene, #tool-slot) { display: none; }
-#tab-design.dp-material #design-selection > :not(.mat-head, .mat-head + .section-body) { display: none; }
+#tab-design.dp-material #design-selection > :not(.mat-head, .mat-head + .section-body, .int-head, .int-head + .section-body) { display: none; }
 #tab-design.dp-material #design-selection > .mat-head { margin-top: 0; }
 #tab-design.dp-scene :is(#design-selection, #design-models, #tool-slot) { display: none; }
 #tab-design.dp-scene #design-scene > .divider:first-child { display: none; }
