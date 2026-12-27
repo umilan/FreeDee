@@ -37,7 +37,7 @@ export const DEFAULTS = {
   libFewest: false,    // Library: results sorted fewest triangles first
   blockClose: true,    // ⌘W / ⌘Q / Ctrl+F4 / Alt+F4 blocked, and leaving the page asks first (keyguard.js; Settings → App → Loading)
   gunKnocks: true,     // walk Gun (5): its balls knock ordinary things loose (Settings → Walk → Physics)
-  grabReach: true,     // walk mode's Grab takes only things within reach (5 m × person size); off: anything you point at
+  grabReach: false,    // walk mode's Grab takes only things within reach (5 m × person size); off (default since v0.505): anything you point at
   walkDensity: 500,    // kg/m³ — what everything weighs for walk mode's Grab (one material for all, about wood)
   gravity: 50,         // m/s² — a bit stronger than Earth (9.81) feels snappier in games
   doubleSided: true,
@@ -204,6 +204,7 @@ function load() {
     if (!raw.railLeftOnce) { raw.railSide = 'left'; raw.railLeftOnce = true; } // v0.399: the rail back on the left (v0.398 had it right)
     if (!raw.panelDimOff) { raw.panelDim = false; raw.panelDimOff = true; } // v0.386: panel dimming off by default (once)
     if (!raw.gizmoBig) { if (raw.gizmoSize == null || raw.gizmoSize === 100) raw.gizmoSize = 165; raw.gizmoBig = true; } // v0.446: the gizmo two thirds bigger (once; a size the user chose stays)
+    if (!raw.grabFarOnce) { raw.grabReach = false; raw.grabFarOnce = true; } // v0.505: Grab reaches anything you point at by default (once)
     return { ...DEFAULTS, ...raw };
   } catch {
     return { ...DEFAULTS };
