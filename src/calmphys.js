@@ -52,3 +52,21 @@ export function calmAfter(snap, h, s = 1) {
   }
   return n;
 }
+
+const SLOW = new WeakMap(); // rigid body → how long it has been barely moving (s)
+const SETTLE_V = 0.12, SETTLE_W = 0.4, SETTLE_T = 1; // m/s (× person size), rad/s, s
+
+/**
+ * After the frame's steps: a loose thing that has barely moved for a second is put to sleep — soft contacts can
+ * keep it rocking a hair for ever otherwise (it wakes again when something hits it or what it lies on changes).
+ */
+export function calmSettle(items, dt, skip, s = 1) {
+  for (const [rb] of items) {
+    if (!rb || rb === skip || rb.isSleeping() || !rb.isDynamic()) continue;
+    const v = rb.linvel(), a = rb.angvel();
+    if (Math.hypot(v.x, v.y, v.z) < SETTLE_V * s && Math.hypot(a.x, a.y, a.z) < SETTLE_W) {
+      const t = (SLOW.get(rb) || 0) + dt;
+      if (t >= SETTLE_T) { rb.sleep(); SLOW.delete(rb); } else SLOW.set(rb, t);
+    } else SLOW.delete(rb);
+  }
+}

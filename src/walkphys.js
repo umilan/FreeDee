@@ -19,12 +19,13 @@ import { behaviourOfMesh, hasSolid, isDetachable } from './behave.js';
 import { Impacts } from './impacts.js';
 import { Islands } from './islands.js';
 import { PieceBatches } from './piecebatch.js';
-import { calmOn, calmWorld, calmBefore, calmAfter } from './calmphys.js';
+import { calmOn, calmWorld, calmBefore, calmAfter, calmSettle } from './calmphys.js';
 import { piecesAtOnce, piecesTouch, piecesCcd, stepHz, solverPasses, touchEvery, hullPoints } from './physquality.js';
 
 const G = 9.81;              // m/s²
 const STEP_ON = 0.15;        // m (× person size): you step onto loose things lower than this
 const MAX_PARTS = 48;        // more meshes than this in one thing: one hull for all of it
+const _box = new THREE.Box3();
 const MAX_STATIC = 600_000;  // triangles of the floor around loose things copied into Rapier
 const GRIP = 0.9;            // the most you push with: GRIP × your weight (what your shoes hold on the floor)
 const REACH = 5;             // m (× person size): the farthest you can grab
@@ -700,15 +701,22 @@ export class WalkPhysics {
       w.step();
       if (snap) calmAfter(snap, dt / n, ps);
     }
+    if (calm) calmSettle(this.bodies.map((b) => [b.rb]), dt, this.held?.b?.rb, ps); // (rocking for ever: to sleep)
     this.crush(dt); // heavy things on Breakable ones
     const gy = this.app.physGroundY?.() ?? this.app.groundY;
     for (const b of this.bodies) {
       const t = b.rb.translation();
-      if (gy != null && t.y < gy) { // under the ground plate (it went through after all): back on top, not falling
-        const v = b.rb.linvel();
-        b.rb.setTranslation({ x: t.x, y: gy + b.size / 2, z: t.z }, true);
-        b.rb.setLinvel({ x: v.x * 0.5, y: Math.max(0, -v.y * 0.1), z: v.z * 0.5 }, true);
-        b.dirty = true;
+      if (gy != null && t.y < gy) { // its centre under the ground plate (it went through after all): back on top, not falling
+        // lifted only by what is under the ground, from its lowest point — a thin panel lying flat has its centre a
+        // hair above the ground: lifting it half its size (as before) dropped it again, over and over (dancing)
+        _box.setFromObject(b.obj);
+        const under = gy - _box.min.y;
+        if (_box.isEmpty() || under > 0.003 * (this.app.personScale || 1)) {
+          const v = b.rb.linvel();
+          b.rb.setTranslation({ x: t.x, y: t.y + (_box.isEmpty() ? b.size / 2 : under + 0.002), z: t.z }, true);
+          b.rb.setLinvel({ x: v.x * 0.5, y: Math.max(0, v.y), z: v.z * 0.5 }, true);
+          b.dirty = true;
+        }
       }
       if (!b.rb.isSleeping() || b.dirty) {
         this.sync(b); b.dirty = false;
