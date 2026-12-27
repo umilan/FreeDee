@@ -18,6 +18,7 @@ import { runBusy } from './busy.js';
 import { behaviourOfMesh, hasSolid, isDetachable } from './behave.js';
 import { Impacts } from './impacts.js';
 import { Islands } from './islands.js';
+import { PieceBatches } from './piecebatch.js';
 import { piecesAtOnce, piecesTouch, piecesCcd, stepHz, solverPasses, touchEvery, hullPoints } from './physquality.js';
 
 const G = 9.81;              // m/s²
@@ -376,6 +377,7 @@ export class WalkPhysics {
   addPieces(list, v, scene) {
     if (!this.pieceGroup) { this.pieceGroup = new THREE.Group(); this.pieceGroup.name = 'Shattered pieces'; }
     if (!this.pieceGroup.parent) scene.add(this.pieceGroup);
+    this.pieceDraw ||= new PieceBatches(this.pieceGroup); // (one draw call per material)
     const density = settings.walkDensity || 500;
     for (const p of list) {
       const t = Math.min(0.03, Math.max(0.003, Math.sqrt(p.area) * 0.05)), n = p.normal, P = p.points, hull = new Float32Array(P.length * 2);
@@ -389,13 +391,13 @@ export class WalkPhysics {
       const k = 0.15 + Math.random() * 0.25, jit = () => (Math.random() - 0.5) * 1.5;
       rb.setLinvel({ x: v.x * k + jit(), y: v.y * k + jit() + 0.5, z: v.z * k + jit() }, true);
       rb.setAngvel({ x: jit() * 6, y: jit() * 6, z: jit() * 6 }, true);
-      const mesh = new THREE.Mesh(p.geometry, p.material);
-      mesh.castShadow = mesh.receiveShadow = true;
+      const mesh = new THREE.Mesh(p.geometry, p.material); // (not drawn: the Gun aims at it — drawn in a batch, piecebatch.js)
       mesh.matrixAutoUpdate = false;
-      mesh.position.copy(p.centre); mesh.updateMatrix();
+      mesh.position.copy(p.centre); mesh.updateMatrix(); mesh.matrixWorld.copy(mesh.matrix);
       Object.assign(mesh.userData, { shard: true, noCollide: true });
-      this.pieceGroup.add(mesh);
-      this.pieces.push({ mesh, rb, born: performance.now() });
+      const draw = this.pieceDraw.add(p.geometry, p.material);
+      draw.set(mesh.matrix);
+      this.pieces.push({ mesh, draw, rb, born: performance.now() });
       this.pieceSet.add(rb.handle);
     }
     while (this.pieces.length > piecesAtOnce()) this.dropPiece(this.pieces[0]);
@@ -428,7 +430,7 @@ export class WalkPhysics {
     this.pieces.splice(this.pieces.indexOf(pc), 1);
     this.pieceSet.delete(pc.rb.handle);
     this.world?.removeRigidBody(pc.rb);
-    pc.mesh.removeFromParent(); pc.mesh.geometry.dispose();
+    pc.draw?.remove(); pc.mesh.geometry.dispose();
   }
 
   /** You (kg): a person whose eyes are at your eye height — height ≈ eye / 0.936, weight = 22 · height². */
@@ -711,7 +713,8 @@ export class WalkPhysics {
       const fade = age > life - fd ? (life - age) / fd : 1; // shrinks away in its last pieceFade s
       if (pc.rb.isSleeping() && fade === 1) continue;
       pc.mesh.matrix.compose(_p.set(t.x, t.y, t.z), _q.set(r.x, r.y, r.z, r.w), fade === 1 ? _one : _sc.setScalar(Math.max(0.01, fade)));
-      pc.mesh.matrixWorldNeedsUpdate = true;
+      pc.mesh.matrixWorld.copy(pc.mesh.matrix); // (the Gun's aim: it has no parent)
+      pc.draw.set(pc.mesh.matrix);
     }
   }
 
@@ -835,6 +838,7 @@ export class WalkPhysics {
     const dented = this.impacts.restore(); // shattered and dented meshes back as they were
     if (this.islands.restore() || dented) this.app.scheduleColliderRebuild?.(); // (Detachable meshes whole again)
     for (const pc of [...this.pieces]) this.dropPiece(pc);
+    this.pieceDraw?.clear(); this.pieceDraw = null;
     this.pieceGroup?.removeFromParent();
     if (!this.bodies.length && !this.world) return;
     const n = this.bodies.length;
