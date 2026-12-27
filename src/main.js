@@ -410,7 +410,7 @@ class App {
       ['walkPick', 'pick', 'Select (V, 1) — click an object to select it (the layer, as in the 3D view; ⌘: the single part) and leave walk mode'],
       ['walkMeasure', 'measure', 'Measure (M, 2) — click to place points; every two make a dimension line'],
       ['walkPaint', 'brush', 'Paint (B, 3) — hold the mouse button to spray at the crosshair'],
-      ['walkGrab', 'grab', 'Grab (4, on when a walk starts) — hold the mouse button on a thing to take it, move to carry it (whatever it weighs), let go to drop or throw it. Loose things fall, tip and roll, and you push them by walking into them (by weight); they go back when you leave walk mode'],
+      ['walkGrab', 'grab', 'Grab (4, on when a walk starts) — hold the mouse button on a thing to take it, move to carry it (whatever it weighs; it hangs from the point you took: by a corner it swings down, at its centre it stays level), let go to drop or throw it. Loose things fall, tip and roll, and you push them by walking into them (by weight); they go back when you leave walk mode'],
       ['walkGun', 'gun', 'Gun (5) — click to fire a ball at the crosshair, hold to keep firing. Breakable materials shatter where hit, Bendable ones dent, Solid ones stay put; other things get knocked loose. All back as it was when you leave walk mode'],
     ].forEach(([id, ic, title], i) => { const b = mk(tools, id, ic, title); b.insertAdjacentHTML('beforeend', `<kbd class="wk-num">${i}</kbd>`); });
     // the mode switch (edit · walk · fly) is in the view controls, top right

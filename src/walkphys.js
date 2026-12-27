@@ -1,6 +1,7 @@
 // Walk mode physics: the walk bar's Grab (4). Press the mouse button on a thing to take it, move while holding to carry
-// it (whatever it weighs: it follows the crosshair at the distance you took it), let go to drop it — or throw it, by
-// moving as you let go. From then on it is loose, a real rigid body (Rapier, loaded the first time you grab) that
+// it (whatever it weighs: the point you took follows the crosshair at the distance you took it), let go to drop it —
+// or throw it, by moving as you let go. It hangs from that point, by a ball joint to your hand, with gravity on: taken
+// by a corner it swings round and hangs down below it; taken at its centre of mass it stays as it is. From then on it is loose, a real rigid body (Rapier, loaded the first time you grab) that
 // falls, tips over, rolls and stacks on the floor, the ground and other loose things. You push loose things by
 // walking into them, by weight: you weigh what a person of your eye height weighs (BMI 22), a thing what its volume of
 // one material weighs (Settings key walkDensity, all the same for now). A light chair moves and tips, a heavy
@@ -26,6 +27,7 @@ const GRIP = 0.9;            // the most you push with: GRIP × your weight (wha
 const REACH = 5;             // m (× person size): the farthest you can grab
 const CARRY = 15;            // 1/s: how fast a carried thing catches up with where you hold it
 const THROW = 12;            // m/s: the fastest throw
+const SWING = 2.5;           // 1/s: how fast a carried thing's swinging dies down
 const KNOCK_MAX = 3;         // m (× person size): the Gun knocks loose only things smaller than this
 const MAX_SHARDS = 400;      // loose pieces of shattered faces at once (the oldest go)
 const BEND_AT = 4;           // m/s: a Bendable thing that stops faster than this bends where it hit
@@ -180,7 +182,13 @@ export class WalkPhysics {
     const t = b.rb.translation(), r = b.rb.rotation();
     pending.local = pending.point.clone().sub(_p.set(t.x, t.y, t.z)).applyQuaternion(_q.set(r.x, r.y, r.z, r.w).invert());
     pending.b = b;
-    b.rb.setGravityScale(0, true);
+    // your hand: a body moved by you, the thing hanging from it at the point you took (a ball joint)
+    const p0 = pending.point;
+    pending.hand = this.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(p0.x, p0.y, p0.z));
+    pending.handAt = p0.clone();
+    pending.joint = this.world.createImpulseJoint(R.JointData.spherical({ x: 0, y: 0, z: 0 }, { x: pending.local.x, y: pending.local.y, z: pending.local.z }), pending.hand, b.rb, true);
+    b.rb.setAngularDamping(2); b.rb.setLinearDamping(0.05); // (it settles hanging instead of swinging for ever)
+    b.rb.wakeUp();
     if (pending.up) this.release(); // let go while physics was loading: just drop it
   }
 
@@ -191,7 +199,9 @@ export class WalkPhysics {
     if (!h.b) { h.up = true; return; } // not taken yet (loading): drop it once it is
     this.held = null;
     const rb = h.b.rb;
-    rb.setGravityScale(1, true);
+    if (this.world) { if (h.joint) this.world.removeImpulseJoint(h.joint, true); if (h.hand) this.world.removeRigidBody(h.hand); }
+    rb.setAngularDamping(0.2); rb.setLinearDamping(0.05);
+    rb.wakeUp();
     const v = rb.linvel(), s = Math.hypot(v.x, v.y, v.z);
     if (s > THROW) rb.setLinvel({ x: v.x * THROW / s, y: v.y * THROW / s, z: v.z * THROW / s }, true);
   }
@@ -240,16 +250,17 @@ export class WalkPhysics {
     return _ray.at(h.dist, out);
   }
 
-  /** Carry: move the held point toward where you hold it (by speed, so it still bumps into walls and pushes things). */
+  /** Carry: your hand moves toward where you hold (smoothly, at most 40 m/s); the thing hangs from it by the joint. */
   carry(dt) {
     const h = this.held;
-    if (!h?.b) return;
-    const rb = h.b.rb, t = rb.translation(), r = rb.rotation();
-    const at = _p.copy(h.local).applyQuaternion(_q.set(r.x, r.y, r.z, r.w)).add(t);
-    const v = this.holdTarget(h, new THREE.Vector3()).sub(at).multiplyScalar(Math.min(CARRY, 1 / dt));
-    if (v.length() > 40) v.setLength(40);
-    rb.setLinvel(v, true);
-    const w = rb.angvel(); rb.setAngvel({ x: w.x * 0.85, y: w.y * 0.85, z: w.z * 0.85 }, true); // (no spinning in your hand)
+    if (!h?.b || !h.hand) return;
+    const want = this.holdTarget(h, new THREE.Vector3()).sub(h.handAt).multiplyScalar(Math.min(1, CARRY * dt));
+    if (want.length() > 40 * dt) want.setLength(40 * dt);
+    h.handAt.add(want);
+    h.hand.setNextKinematicTranslation({ x: h.handAt.x, y: h.handAt.y, z: h.handAt.z });
+    // the swing dies down: the thing's speed is pulled toward your hand's (carrying is not slowed, swinging is)
+    const rb = h.b.rb, v = rb.linvel(), k = Math.min(1, SWING * dt);
+    rb.setLinvel({ x: v.x + (want.x / dt - v.x) * k, y: v.y + (want.y / dt - v.y) * k, z: v.z + (want.z / dt - v.z) * k }, true);
   }
 
   /** Rapier's shapes for obj (convex hulls of its meshes, around c0); returns its mass in kg. */
