@@ -16,7 +16,7 @@ import { behaviourOfMesh, isDetachable } from './behave.js';
 
 const SPEED = 40;         // m/s: a ball leaving the gun
 const RADIUS = 0.025;     // m (× person size)
-const SIZE_MIN = 0.25, SIZE_MAX = 8; // ×: Ball size (gunSize; [ / ] while the Gun is on)
+const SIZE_MIN = 0.025, SIZE_MAX = 8; // ×: Ball size (gunSize; [ / ] while the Gun is on)
 /** The balls' size (× the usual): radius, push (× its square) and the width of dents, shatters and holes. */
 export const ballSize = () => THREE.MathUtils.clamp(+settings.gunSize || 1, SIZE_MIN, SIZE_MAX);
 const MASS = 0.25;        // kg: a ball (what it pushes with: MASS × speed)
@@ -55,9 +55,9 @@ export class WalkGun {
       if ((e.code !== 'BracketLeft' && e.code !== 'BracketRight') || e.metaKey || e.ctrlKey || e.altKey) return;
       if (app.mode.orbit || !app.walkGun || app.tool || e.target.closest?.('input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable="true"]')) return;
       e.preventDefault();
-      const s = ballSize(), n = THREE.MathUtils.clamp(Math.round((e.code === 'BracketRight' ? s * 1.25 : s / 1.25) * 100) / 100, SIZE_MIN, SIZE_MAX);
+      const s = ballSize(), n = THREE.MathUtils.clamp(Math.round((e.code === 'BracketRight' ? s * 1.25 : s / 1.25) * 1000) / 1000, SIZE_MIN, SIZE_MAX);
       if (n !== s) setSetting('gunSize', n);
-      app.toast?.(`Ball size ${n.toFixed(2).replace(/\.?0+$/, '')}× — [ smaller · ] bigger`, '', 1200);
+      app.toast?.(`Ball size ${n.toFixed(s < 0.1 || n < 0.1 ? 3 : 2).replace(/\.?0+$/, '')}× — [ smaller · ] bigger`, '', 1200);
     });
     cv.addEventListener('pointerdown', (e) => {
       if (app.mode.orbit || !app.walkGun || app.tool) return;
