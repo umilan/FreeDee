@@ -103,6 +103,7 @@ import { subdivideGeometry } from './subdivide.js';
 import { runBusy, drive } from './busy.js';
 import { reduceSteps, trisOf } from './reduce.js';
 import { evenSteps, evenRefusal } from './evenfaces.js';
+import { EvenPreview } from './evenpreview.js';
 import { gifTexture, isGifTexture, tickGifs } from './gifanim.js';
 import { ObjectSymmetry, withMirrors } from './objsym.js';
 import { ToolDock } from './tooldock.js';
@@ -257,6 +258,7 @@ class App {
     this.painter = new Painter(this);
     this.simplifier = new Simplifier(this);
     this.vsel = new VertexSelect(this);
+    this.evenPreview = new EvenPreview(this); // (Even faces: the wireframe of what it would make, while its sliders are open)
     this.osel = new ObjectSelect(this);
     initTablet(this); // tablets: two-finger tap undo, the pencil's slower drag and dead time, fingers as Shift / ⌘ (before the gizmo: it sees presses first)
     this.rail = new SideRail(this); // tablets: the navigation rail on the left (one panel at a time beside it)
@@ -2040,6 +2042,7 @@ class App {
   /** renderSelection, keeping the keyboard where it was: a field that had focus gets it back (with its caret). */
   renderSelection() {
     queueMicrotask(() => this.updateToolbarState()); // the bar's object actions (Edit mesh, Symmetry, Cut) follow the selection
+    queueMicrotask(() => this.syncEvenPreview()); // (Actions → Even open: its preview follows the selection)
     const el = $('#design-selection');
     const f = document.activeElement;
     if (!f || f === document.body || !el?.contains(f) || !f.matches('input, select, textarea, button')) return this._renderSelection();
@@ -2146,9 +2149,9 @@ class App {
     el.querySelector('[data-s="reduce"]')?.addEventListener('click', () => { this._reduceOpen = !this._reduceOpen; this.renderSelection(); });
     el.querySelector('[data-s="even"]')?.addEventListener('click', () => { this._evenOpen = !this._evenOpen; this.renderSelection(); });
     if (this._evenOpen && el.querySelector('#even-size')) {
-      this.bindSliderField(el, 'even-size', (v) => setSetting('evenSize', v));
-      this.bindSliderField(el, 'even-flat', (v) => setSetting('evenFlat', v));
-      this.bindSliderField(el, 'even-rounds', (v) => setSetting('evenRounds', v));
+      this.bindSliderField(el, 'even-size', (v) => { setSetting('evenSize', v); this.evenPreview.refresh(); });
+      this.bindSliderField(el, 'even-flat', (v) => { setSetting('evenFlat', v); this.evenPreview.refresh(); });
+      this.bindSliderField(el, 'even-rounds', (v) => { setSetting('evenRounds', v); this.evenPreview.refresh(); });
       el.querySelector('[data-s="evenGo"]').onclick = () => this.evenMeshes(sel, settings.evenSize || 1);
     }
     if (this._reduceOpen && el.querySelector('#reduce-keep')) {
@@ -4172,13 +4175,22 @@ class App {
     });
   }
 
+  /** Actions → Even open (object mode): the preview for the selected meshes; else its preview closes. */
+  syncEvenPreview() {
+    if (this.meshEdit || !this._evenOpen) { this.evenPreview.sync('obj', null); return; }
+    const list = [];
+    const sel = this.tree.selection.length ? this.tree.selection : this.tree.selected ? [this.tree.selected] : [];
+    for (const o of sel) o?.traverse((x) => { if (x.isMesh && !x.isInstancedMesh && !x.userData.lookPart && !x.userData.measurePart && x.geometry?.attributes?.position && !evenRefusal(x.geometry)) list.push(x); });
+    this.evenPreview.sync('obj', list);
+  }
+
   /** Actions → Even faces: the row with Size (× the mesh's average edge now; 0.05 steps with Shift: 5 %) and Even faces. */
   evenRowHtml() {
     const v = settings.evenSize || 1;
     return `<div class="reduce-box"><div class="row"><label for="even-size" title="The new faces' size × the mesh's average now: 1 keeps about as many faces, smaller makes more (finer), larger fewer">Size</label>${this.sliderField('even-size', { min: 0.25, max: 4, step: 0.05, value: v, def: 1, unit: '×' })}</div>
       <div class="row"><label for="even-flat" title="How bent the surface may be where faces still merge and diagonals turn: more — evener on curved surfaces, but their shape changes more; less — only flat parts">Flat up to</label>${this.sliderField('even-flat', { min: 1, max: 45, step: 1, value: settings.evenFlat ?? 10, def: 10, unit: '°' })}</div>
       <div class="row"><label for="even-rounds" title="Passes of split / merge / turn: more — evener, slower">Passes</label>${this.sliderField('even-rounds', { min: 1, max: 10, step: 1, value: settings.evenRounds ?? 5, def: 5, unit: '' })}</div>
-      <div class="btn-row"><button class="btn small primary" data-s="evenGo" title="Rebuild the faces at this size">Even faces</button></div>
+      <div class="btn-row"><button class="btn small primary" data-s="evenGo" title="Rebuild the faces as the preview shows">Even faces</button><span class="muted" data-even-est>Previewing…</span></div>
       <p class="muted">Long thin faces and long edges split, tiny faces merge where the surface is flat; texture seams and open edges stay. Quads become triangles. ⌘Z undoes.</p></div>`;
   }
 
@@ -4196,7 +4208,8 @@ class App {
       try { // Cancel: the meshes done so far go back
         for (const [i, g] of list.entries()) {
           const pre = list.length > 1 ? `Mesh ${i + 1} of ${list.length} · ` : '';
-          const made = await drive(evenSteps(g, size, only ? only(g) : null, { flat: settings.evenFlat ?? 10, rounds: settings.evenRounds ?? 5 }), (t, f) => tick(pre + t, f), i / list.length, (i + 1) / list.length);
+          const pr = this.evenPreview.result(g); // (the preview worked it out already)
+          const made = pr ? pr.made : await drive(evenSteps(g, size, only ? only(g) : null, { flat: settings.evenFlat ?? 10, rounds: settings.evenRounds ?? 5 }), (t, f) => tick(pre + t, f), i / list.length, (i + 1) / list.length);
           before += trisOf(g);
           if (!made) { after += trisOf(g); continue; }
           const was = geomState(g);
@@ -4206,7 +4219,8 @@ class App {
         }
         await tick('Updating…', 1);
       } catch (e) { for (const s of steps) { setGeomState(s.g, s.was); this.vsel.changed(s.g); } throw e; }
-      if (!steps.length) { this.toast('Already even — nothing to change at that size', '', 1800); return; }
+      this._evenOpen = false; this.evenPreview.clear(); // (done: its sliders and preview close)
+      if (!steps.length) { this.toast('Already even — nothing to change at that size', '', 1800); this.renderSelection(); return; }
       const apply = (k) => {
         for (const s of steps) { setGeomState(s.g, s[k]); this.vsel.changed(s.g); }
         if (this.meshEdit) { this.vsel.sel = null; this.vsel.syncMesh(); this.vsel.recount(); this.vsel.render(); }
@@ -4429,6 +4443,7 @@ class App {
     this.cancelDraw();
     this.vsel?.setHover(-1);
     if (!this.meshEdit) return;
+    if (this.vsel) this.vsel._even = false; this.evenPreview?.sync('edit', null); // (Even faces' box and preview close)
     this.setEditNormals(false);
     this.meshEdit = null;
     this.vsel.syncBox();

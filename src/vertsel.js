@@ -222,6 +222,7 @@ export class VertexSelect {
         ${sliderRow('evenFlat', 'Flat up to', 'How bent the surface may be where faces still merge and diagonals turn: more — evener on curved surfaces, but their shape changes more', 1, 45, 1, s.evenFlat ?? 10, `${s.evenFlat ?? 10}°`)}
         ${sliderRow('evenRounds', 'Passes', 'Passes of split / merge / turn: more — evener, slower', 1, 10, 1, s.evenRounds ?? 5, `${s.evenRounds ?? 5}`)}
         <p class="muted">Rebuilds ${what} at one size; the texture stays. Quads become triangles.</p>
+        <p class="muted" data-even-est>Previewing…</p>
         <div class="paint-row vs-apply"><button class="btn primary" data-p="evengo" title="Rebuild the faces with these settings (one ⌘Z)">Even faces</button><button class="btn" data-p="evencancel" title="Close without changing anything (Esc)">Cancel</button></div>` };
     }
     if (flattenLive(this)) return { id: 'flatten', title: 'Selection – Flatten', body: `<div class="paint-row paint-sliders vsel-flat vsel-flat-set">
@@ -314,10 +315,11 @@ export class VertexSelect {
     live('growRings', (v) => `${v}`, regrowLive);
     live('growRandom', (v) => `${Math.round(v * 100)}%`, regrowLive);
     live('vselBlend', (v) => `${v}`, (v, done) => reflatten(this, !done));
-    live('evenSize', (v) => `${v.toFixed(2)}×`, () => {});
-    live('evenFlat', (v) => `${v}°`, () => {});
-    live('evenRounds', (v) => `${v}`, () => {});
-    on('evengo', () => { this._even = false; this.render(); evenSelected(this); });
+    live('evenSize', (v) => `${v.toFixed(2)}×`, () => this.app.evenPreview.refresh());
+    live('evenFlat', (v) => `${v}°`, () => this.app.evenPreview.refresh());
+    live('evenRounds', (v) => `${v}`, () => this.app.evenPreview.refresh());
+    syncEvenPreview(this); // (the box open: the preview of what it would make; closed: gone)
+    on('evengo', async () => { const run = evenSelected(this); this._even = false; await run; this.render(); }); // (the preview's result taken first, then the box closes)
     on('evencancel', () => { this._even = false; this.render(); });
     on('extrude', () => extrude(this.app));
     on('inset', () => extrude(this.app, 'inset'));
@@ -1426,15 +1428,29 @@ function segDist(px, py, ax, ay, bx, by) {
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-/** Select menu → Even faces: the selected faces (all their points selected) — or the whole mesh with none — at Actions → Even faces → Size (evenfaces.js). */
-function evenSelected(vs) {
+/** The selected faces' test for Even faces (per triangle 1 where all three points are selected), its key, or nulls (whole mesh). */
+function evenOnly(vs) {
   const d = vs.data(), sel = vs.sel;
-  const only = d && sel && vs.count ? (g) => {
+  if (!d || !sel || !vs.count) return [null, ''];
+  let h = vs.count; for (let i = 0; i < sel.length; i++) if (sel[i]) h = (h * 31 + i) % 1e9;
+  return [(g) => {
     const I = g.index.array, F = I.length / 3, ok = new Uint8Array(F);
     let n = 0;
     for (let t = 0; t < F; t++) if (sel[d.gid[I[3 * t]]] && sel[d.gid[I[3 * t + 1]]] && sel[d.gid[I[3 * t + 2]]]) { ok[t] = 1; n++; }
     return n ? ok : null;
-  } : null;
+  }, `sel${h}`];
+}
+
+/** Mesh edit's Even faces box open: its preview (evenpreview.js) for the mesh / selected faces; closed: gone. */
+function syncEvenPreview(vs) {
+  if (!vs._even || !vs.mesh) { vs.app.evenPreview.sync('edit', null); return; }
+  const [only, key] = evenOnly(vs);
+  vs.app.evenPreview.sync('edit', [vs.mesh], only, key);
+}
+
+/** Select menu → Even faces: the selected faces (all their points selected) — or the whole mesh with none — at Actions → Even faces → Size (evenfaces.js). */
+function evenSelected(vs) {
+  const [only] = evenOnly(vs);
   if (only && !only(vs.mesh.geometry)) { vs.app.toast('Select whole faces to even them (or nothing: the whole mesh)', '', 2200); return; }
-  vs.app.evenMeshes([vs.mesh], settings.evenSize || 1, only);
+  return vs.app.evenMeshes([vs.mesh], settings.evenSize || 1, only);
 }
