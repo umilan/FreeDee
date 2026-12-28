@@ -258,7 +258,7 @@ export class WalkPhysics {
    * patch as wide as half of it, wider the harder (from 3 × HIT_BREAK_AT: as wide as it).
    */
   hitBreakables(b, was, dv) {
-    const list = this.breakables().filter((m) => !isInside(m, b.obj));
+    const list = this.breakables().filter((m) => !isInside(m, b.obj) && !isDetachable(m)); // (Breakable + Detachable: comes off first — hitDetachables — and breaks at its own next hit)
     if (!list.length) return;
     const s = this.app.personScale || 1, box = new THREE.Box3().setFromObject(b.obj).expandByScalar(0.03 * s);
     const c = box.getCenter(new THREE.Vector3()), dir = new THREE.Vector3(was.x, was.y, was.z).normalize();
@@ -318,6 +318,8 @@ export class WalkPhysics {
    */
   unit(m) {
     if (!m || m.userData.island) return m;
+    const whole = this.wholeOf(m); // (the whole object, when all of it is Detachable)
+    if (whole !== m) return whole;
     const g = m.parent, e = this.app.models.entryOf(m);
     if (!g || !e || g === e.inner || g === e.orient || g === e.wrapper || g.userData.splitIslands || hasSolid(g)) return m;
     const size = (o) => { const v = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()); return Math.max(v.x, v.y, v.z); };
@@ -334,7 +336,7 @@ export class WalkPhysics {
   breakablesOff(b) {
     const off = (x, o) => o.detached && [...o.detached].some((d) => isInside(x, d));
     const list = [];
-    b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && behaviourOfMesh(m) === 'breakable' && !off(m, b)) list.push(m); });
+    b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && behaviourOfMesh(m) === 'breakable' && hasTris(m) && !off(m, b)) list.push(m); });
     const jit = () => (Math.random() - 0.5) * 2;
     let n = 0;
     for (const m of list) { // (outer ones first: traverse order)
@@ -343,7 +345,7 @@ export class WalkPhysics {
       if (!owner || off(m, owner)) continue;
       const nb = this.detach(m, owner);
       if (nb === owner) continue;
-      nb.rb.applyImpulse({ x: jit() * nb.mass, y: Math.abs(jit()) * nb.mass, z: jit() * nb.mass }, true); // (they jump off a little)
+      { const km = nb.rb.mass(); nb.rb.applyImpulse({ x: jit() * km, y: Math.abs(jit()) * km, z: jit() * km }, true); } // (they jump off a little)
       nb.vel = null; // (its own next hit breaks it, not this one)
       n++;
     }
@@ -357,19 +359,60 @@ export class WalkPhysics {
    */
   nextLevel(b) {
     const off = (x) => b.detached && [...b.detached].some((d) => isInside(x, d));
-    const meshy = (c) => { let y = false; c.traverse((q) => { if (!y && q.isMesh && !q.userData.lookPart && !off(q)) y = true; }); return y; };
-    const det = (c) => { let y = false; c.traverse((q) => { if (!y && isDetachable(q) && !q.userData.lookPart && !off(q)) y = true; }); return y; };
+    const meshy = (c) => { let y = false; c.traverse((q) => { if (!y && q.isMesh && !q.userData.lookPart && hasTris(q) && !off(q)) y = true; }); return y; };
+    const det = (c) => { let y = false; c.traverse((q) => { if (!y && isDetachable(q) && !q.userData.lookPart && hasTris(q) && !off(q)) y = true; }); return y; };
     const kids = (o) => o.children.filter((c) => !c.userData.lookPart && !off(c) && meshy(c));
     let root = b.obj;
     for (let k = kids(root); !root.isMesh && k.length === 1; k = kids(root)) root = k[0]; // (wrapper groups)
     return kids(root).filter(det);
   }
 
+  /**
+   * The largest group around Detachable mesh m that is all Detachable — up to the object's root (a top layer of its
+   * file, as the Layers list shows it): hit anywhere, a Detachable object comes loose whole, and comes apart level
+   * by level as it hits things. Not past Solid things, split islands, what you stand on, or a loose part already
+   * out of it. m itself when its group has other things in it.
+   */
+  wholeOf(m) {
+    const e = this.app.models.entryOf(m);
+    if (!e) return m;
+    const meshy = (c) => { let y = false; c.traverse((q) => { if (!y && q.isMesh && !q.userData.lookPart) y = true; }); return y; };
+    let top = e.inner; // (the file's own top: through groups with one child)
+    for (let k = top.children.filter(meshy); k.length === 1 && !k[0].isMesh; k = top.children.filter(meshy)) top = k[0];
+    const allDet = (g) => { let ok = true; g.traverse((q) => { if (ok && q.isMesh && !q.userData.lookPart && !isDetachable(q)) ok = false; }); return ok; };
+    const under = this.underPlayer();
+    let u = m;
+    for (let g = m.parent; g && g !== top && isInside(g, top); g = g.parent) {
+      if (g === e.orient || g === e.wrapper || g.userData.splitIslands || hasSolid(g) || !allDet(g)) break;
+      if ((under && isInside(under, g)) || this.bodies.some((x) => isInside(x.obj, g))) break;
+      u = g;
+    }
+    return u;
+  }
+
+  /** A loose thing's first hard hit (hit by something, or knocked loose hard): its Breakable parts and its next level come off now. */
+  firstHit(b) {
+    if (!b || b.gone) return;
+    this.breakablesOff(b);
+    if (b.gone) return;
+    const jit = () => (Math.random() - 0.5) * 2;
+    for (const m of this.nextLevel(b)) {
+      if (b.gone) break;
+      const nb = this.detach(m, b);
+      if (nb === b) continue;
+      { const km = nb.rb.mass(); nb.rb.applyImpulse({ x: jit() * km, y: Math.abs(jit()) * km, z: jit() * km }, true); } // (they jump off a little)
+      nb.vel = null;
+    }
+    b.bendable = null;
+  }
+
   /** Knock Detachable part m off where it is (a hit from a loose thing or from you): at p, velocity v (m/s) given to it. */
-  detachHit(m, p, v, gen = 0) { // (gen: how many knocks away from you — Calm physics stops the chain)
+  detachHit(m, p, v, gen = 0, hard = false) { // (gen: how many knocks away from you — Calm physics stops the chain; hard: a hard hit — it comes apart a level now)
     m = this.unit(m); // (with its group)
     (this.knocking ||= new Set()).add(m);
-    this.knock(m, p, (b) => v.clone().multiplyScalar(b.mass), true, gen).finally(() => this.knocking.delete(m));
+    this.knock(m, p, (b) => v.clone().multiplyScalar(b.mass), true, gen)
+      .then((ok) => { if (ok && hard) this.firstHit(this.bodies.find((x) => x.obj === m)); })
+      .finally(() => this.knocking.delete(m));
   }
 
   /**
@@ -390,7 +433,7 @@ export class WalkPhysics {
       let hit = null;
       for (const d of dirs) { if (!d.lengthSq()) continue; hit = new THREE.Raycaster(c, d, 0, reach).intersectObject(m, false)[0]; if (hit) break; }
       if (!hit) { const both = mb.clone().intersect(box); if (both.isEmpty()) continue; hit = { point: both.getCenter(new THREE.Vector3()) }; }
-      this.detachHit(m, hit.point, v, (b.gen || 0) + 1);
+      this.detachHit(m, hit.point, v, (b.gen || 0) + 1, dv >= DETACH_AT);
     }
   }
 
@@ -617,8 +660,8 @@ export class WalkPhysics {
       const vol = meshes.reduce((s, m) => s + meshVolume(m), 0);
       parts.push([meshes.length ? pointsOf(meshes, hullPoints() * 3) : new Float32Array(), vol, box0.clone()]);
     }
-    const total = parts.reduce((s, p) => s + p[1], 0) || 1;
-    const mass = Math.max(0.05, total * density);
+    const sum = parts.reduce((s, p) => s + p[1], 0); // (0: nothing left of it — a shattered part's empty mesh: the least weight, not a whole m³)
+    const mass = Math.max(0.05, sum * density);
     for (const [pts, vol, box] of parts) {
       const bs = box.getSize(_p);
       let desc = pts.length >= 12 ? R.ColliderDesc.convexHull(pts) : null;
@@ -627,14 +670,19 @@ export class WalkPhysics {
         desc = R.ColliderDesc.cuboid(Math.max(s.x / 2, 0.01), Math.max(s.y / 2, 0.01), Math.max(s.z / 2, 0.01)).setTranslation(c.x, c.y, c.z);
       }
       const box2 = () => { const s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()).applyMatrix4(toLocal); return R.ColliderDesc.cuboid(Math.max(s.x / 2, 0.01), Math.max(s.y / 2, 0.01), Math.max(s.z / 2, 0.01)).setTranslation(c.x, c.y, c.z); };
-      const pm = Math.max(0.01, mass * (vol / total));
+      const pm = Math.max(0.01, sum ? mass * (vol / sum) : mass / parts.length);
       // Calm physics: an even inertia, at least a solid 8 cm piece's — a 1 cm screw or badge had a millionth of what it
       // should and a thousandth around one axis: numerically wild, it spun at full speed for ever
       const L = Math.max(Math.max(bs.x, bs.y, bs.z), 0.08 * (this.app.personScale || 1)), Iq = pm * L * L / 6;
       const com = box.getCenter(new THREE.Vector3()).applyMatrix4(toLocal);
       const put = (d) => this.world.createCollider((calm ? d.setMassProperties(pm, { x: com.x, y: com.y, z: com.z }, { x: Iq, y: Iq, z: Iq }, { x: 0, y: 0, z: 0, w: 1 }) : d.setMass(pm)).setFriction(0.7).setRestitution(0.05), rb);
       let col; try { col = put(desc); } catch { col = put(box2()); } // (a hull Rapier can't build throws only here: its box instead)
-      col.setActiveHooks(R.ActiveHooks.FILTER_CONTACT_PAIRS); // (Calm physics' tangle filter: calmHooks)
+      const ps = this.app.personScale || 1, big = Math.max(bs.x, bs.y, bs.z);
+      if (pts.length >= 12 && col.volume() < 1e-4 * big * big * big + 1e-12) { // flat (a panel, a decal plate): a hull with no thickness throws things about — a thin rounded border instead
+        const round = Math.max(0.002 * ps, 0.02 * big);
+        this.world.removeCollider(col, false);
+        try { col = put(R.ColliderDesc.roundConvexHull(pts, round) || box2()); } catch { col = put(box2()); }
+      }
     }
     return mass;
   }
@@ -862,7 +910,7 @@ export class WalkPhysics {
         if (b.gone) break;
         const nb = this.detach(m, b);
         const jit = () => (Math.random() - 0.5) * 2;
-        nb.rb.applyImpulse({ x: jit() * nb.mass, y: Math.abs(jit()) * nb.mass, z: jit() * nb.mass }, true); // (they jump off a little)
+        { const km = nb.rb.mass(); nb.rb.applyImpulse({ x: jit() * km, y: Math.abs(jit()) * km, z: jit() * km }, true); } // (they jump off a little)
         nb.vel = null; // (one level per hit: this hit doesn't count for it again)
       }
       if (parts.length) { b.bendable = null; return; } // (what is left of it: looked at again next time)
@@ -969,6 +1017,9 @@ export class WalkPhysics {
 }
 
 /** Is a inside b (or b itself)? */
+/** Has mesh m any triangles left (a shattered part's mesh can be empty)? */
+function hasTris(m) { const g = m.geometry; return !!g && (g.index ? g.index.count : g.attributes?.position?.count || 0) >= 3; }
+
 function isInside(a, b) { for (let o = a; o; o = o.parent) if (o === b) return true; return false; }
 
 /**
