@@ -25,6 +25,8 @@ const BOUNCE = 0.35;      // the share of its speed a ball keeps bouncing off (a
 const FLY_MAX = 3;        // s: a ball that hits nothing (into the sky) goes after this
 // (a ball that hit something goes pieceLife() s later (Settings → Walk), shrinking at the end — as shattered pieces do)
 const MAX_BALLS = 80;
+const PUSH_OUT = 20;      // × the ball's radius: how far a hole's faces are pushed out along the shot before they go
+const PLUG_T = 0.25;      // s: how long that takes (fast at first, slowing down)
 const THROUGH = 0.25;    // m (× person size): how thick a Bendable thing the ball goes right through (a hole on its far side too)
 const HOLE_R = 0.08;      // m (× person size): a hole in a Bendable thing (gunHoles), its edge dented
 const SHATTER_R = 0.18;   // m (× person size): the faces this close to the hit come off
@@ -115,6 +117,7 @@ export class WalkGun {
       if (this.app.mode.orbit || !this.app.walkGun || this.app.tool) this.firing = null;
       else if ((f.t -= dt) <= 0) { f.t += RATE; this.fire(f.pos); }
     }
+    this.movePlugs(Math.min(dt, 1 / 20));
     if (!this.balls.length) return;
     dt = Math.min(dt, 1 / 20);
     for (const b of [...this.balls]) this.move(b, dt);
@@ -145,7 +148,7 @@ export class WalkGun {
       if (n.dot(_d) > 0) n.negate();
       const vn = b.v.dot(n);
       b.hit ??= 0;
-      if (sp > 3) this.impact(hit, b.v.clone(), b.size || 1);
+      if (sp > 3) this.impact(hit, b.v.clone(), b.size || 1, b.r);
       b.v.addScaledVector(n, -vn); // along the surface
       b.v.multiplyScalar(0.8).addScaledVector(n, -vn * BOUNCE);
       p.addScaledVector(n, 0.002);
@@ -193,7 +196,7 @@ export class WalkGun {
   }
 
   /** What a ball does to what it hit (v: its velocity). */
-  async impact(hit, v, size = 1) {
+  async impact(hit, v, size = 1, r = RADIUS * this.scale * size) {
     const app = this.app, phys = app.walkPhys, m = hit.object;
     if (!m?.isMesh) return;
     // Settings → Walk → Physics → Gun impact (×): the push, the dent's depth, and (by its square root) the dent's
@@ -216,7 +219,7 @@ export class WalkGun {
         // right through: the far side of a thin thing (a panel's back, a pipe's other wall within reach) gets its hole too
         const dir = v.clone().normalize(), back = new THREE.Raycaster(hit.point.clone().addScaledVector(dir, 1e-3), dir, 0, THROUGH * s * wide).intersectObject(m, false)[0];
         if (back && back.faceIndex >= 0) pieces.push(...phys.impacts.shatter(m, back.faceIndex, back.point, HOLE_R * s * wide));
-        if (pieces.length) { phys.addPieces(pieces, v.clone().multiplyScalar(wide * 0.6), app.viewer.scene); if (!loose) phys.floorChanged(m); }
+        if (pieces.length) { this.plug(pieces, dir, PUSH_OUT * r); if (!loose) phys.floorChanged(m); } // (the hole's faces are pushed out first, then go)
       }
       const k = Math.min(1, v.length() / SPEED);
       phys.impacts.dent(m, hit.point, v.clone().normalize(), Math.min(DENT_DEPTH * s * k * P, DENT_R * s * wide * 0.9), DENT_R * s * wide);
@@ -234,7 +237,34 @@ export class WalkGun {
   }
 
   /** Leaving walk mode: no balls. */
-  reset() { this.firing = null; for (const b of [...this.balls]) this.remove(b); this.group.removeFromParent(); }
+  /** A hole's faces (shatter's pieces): pushed along dir by dist, slowing down, then gone. */
+  plug(pieces, dir, dist) {
+    const grp = new THREE.Group(); grp.name = 'Gun hole';
+    for (const p of pieces) {
+      const mat = (Array.isArray(p.material) ? p.material[0] : p.material);
+      const mm = new THREE.Mesh(p.geometry, mat); mm.position.copy(p.centre); mm.userData.noCollide = true; mm.raycast = () => {};
+      grp.add(mm);
+    }
+    this.group.add(grp);
+    if (!this.group.parent) this.app.viewer.scene.add(this.group);
+    (this.plugs ||= []).push({ grp, dir: dir.clone(), dist, t: 0 });
+  }
+
+  /** Each frame: the hole plugs travel out and go at the end. */
+  movePlugs(dt) {
+    if (!this.plugs?.length) return;
+    for (const pl of [...this.plugs]) {
+      pl.t += dt;
+      const f = Math.min(1, pl.t / PLUG_T), e = 1 - (1 - f) ** 3; // (ease-out)
+      pl.grp.position.copy(pl.dir).multiplyScalar(e * pl.dist);
+      if (f >= 1) this.dropPlug(pl);
+    }
+    this.app.viewer.requestRender?.();
+  }
+
+  dropPlug(pl) { this.plugs.splice(this.plugs.indexOf(pl), 1); pl.grp.removeFromParent(); pl.grp.traverse((o) => o.geometry?.dispose()); }
+
+  reset() { this.firing = null; for (const b of [...this.balls]) this.remove(b); for (const pl of [...(this.plugs || [])]) this.dropPlug(pl); this.group.removeFromParent(); }
 }
 
 /** Whether a is b or inside it. */
