@@ -845,12 +845,12 @@ export class TreePanel {
    * What a click on `obj` in the view selects (Figma-style): the top group level under the file, or — when
    * something is selected — the same level as the selection. `deeper` (double-click) goes one level into the selection.
    */
-  pickTarget(obj, deeper = false) {
+  pickTarget(obj, deeper = false, whole = false) { // (whole: as with nothing selected — Grab takes things whole)
     if (obj.userData.symPlane) return obj; // a shown mirror plane: itself
     const chain = []; // file wrapper … obj, as listed in Layers
     for (let o = obj; o; o = this.logicalParent(o)) chain.unshift(o);
     const last = chain.length - 1;
-    const sel = this.selected;
+    const sel = whole ? null : this.selected;
     const si = sel ? chain.indexOf(sel) : -1;
     if (si >= 0) return deeper && si < last ? chain[si + 1] : sel; // inside the selection: stay, or step in
     const pi = sel ? chain.indexOf(this.logicalParent(sel)) : -1;

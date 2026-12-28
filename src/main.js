@@ -3393,7 +3393,7 @@ class App {
     if (deep && isDetachable(obj)) return obj; // ⌘: that Detachable part off the model (else, Detachable or not, the whole layer, below)
     let t = obj;
     if (!deep) {
-      t = this.tree.pickTarget(obj);
+      t = this.tree.pickTarget(obj, false, true); // (whole: not at the level of what is selected)
       const e = this.models.entryOf(obj);
       if (e && (t === e.wrapper || t === e.orient || t === e.inner)) { t = obj; while (t.parent && t.parent !== e.inner) t = t.parent; }
     }
