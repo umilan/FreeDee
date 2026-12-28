@@ -51,10 +51,8 @@ export class EvenPreview {
   }
 
   removeLines() {
-    for (const l of this.lines) { l.removeFromParent(); l.geometry.dispose(); l.material.dispose(); }
+    for (const l of this.lines) { l.removeFromParent(); if (!l.userData.sharedGeom) l.geometry.dispose(); l.material.dispose(); }
     this.lines = [];
-    if (this.app.meshEditWire && this.hidWire) this.app.meshEditWire.visible = true; // (mesh edit's own wireframe back)
-    this.hidWire = false;
     this.app.viewer.requestRender?.();
   }
 
@@ -97,14 +95,20 @@ export class EvenPreview {
       const P = g.attributes.position, N = g.attributes.normal, lifted = new Float32Array(P.count * 3);
       for (let i = 0; i < P.count; i++) { lifted[3 * i] = P.getX(i) + N.getX(i) * lift; lifted[3 * i + 1] = P.getY(i) + N.getY(i) * lift; lifted[3 * i + 2] = P.getZ(i) + N.getZ(i) * lift; }
       const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(lifted, 3)); lg.setIndex(made.index);
-      const wire = new THREE.WireframeGeometry(lg); lg.dispose(); g.dispose();
+      const wire = new THREE.WireframeGeometry(lg); lg.dispose();
+      // the new surface, drawn into depth only (no colour) before the lines: lines on the far side stay hidden behind
+      // it — in mesh edit the mesh itself is see-through, so without it the back's lines showed through as well
+      const occ = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.FrontSide }));
+      occ.matrixAutoUpdate = false; occ.matrix.copy(m.matrixWorld); occ.matrixWorldAutoUpdate = false; occ.matrixWorld.copy(m.matrixWorld);
+      occ.renderOrder = 2; occ.raycast = () => {}; occ.userData.lookPart = true; occ.userData.sharedGeom = false; occ.name = 'Even faces preview (depth)';
+      m.updateWorldMatrix(true, false); occ.matrix.copy(m.matrixWorld); occ.matrixWorld.copy(m.matrixWorld);
+      if (this.app.meshEdit === m) { helpers.add(occ); this.lines.push(occ); } else { occ.material.dispose(); g.dispose(); } // (mesh edit only: in object mode the mesh is solid and hides them itself)
       const l = new THREE.LineSegments(wire, new THREE.LineBasicMaterial({ color: 0x4da3ff, transparent: true, opacity: 0.9 }));
       m.updateWorldMatrix(true, false);
       l.matrixAutoUpdate = false; l.matrix.copy(m.matrixWorld); l.matrixWorldAutoUpdate = false; l.matrixWorld.copy(m.matrixWorld);
       l.renderOrder = 3; l.raycast = () => {}; l.userData.lookPart = true; l.name = 'Even faces preview';
       helpers.add(l); this.lines.push(l);
     }
-    if (this.lines.length && this.app.meshEditWire?.visible) { this.app.meshEditWire.visible = false; this.hidWire = true; } // (mesh edit: only the preview's lines, not both wireframes)
     this.drawCount();
     this.app.viewer.requestRender?.();
   }

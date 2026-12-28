@@ -4589,7 +4589,7 @@ class App {
     w.matrixWorld.copy(m.matrixWorld);
     let vis = true;
     for (let p = m; p; p = p.parent) if (!p.visible) { vis = false; break; }
-    w.visible = vis;
+    w.visible = vis && !this.evenPreview?.lines.length; // (Even faces' preview showing: only its lines, not both wireframes)
     const want = quadEdges(m.geometry) || m.geometry; // its quads (kept through edits), else its triangles
     if (w.geometry !== want) {
       if (!!w.isLineSegments === (want !== m.geometry)) w.geometry = want;
