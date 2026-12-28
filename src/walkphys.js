@@ -155,29 +155,50 @@ export class WalkPhysics {
    * without it. Returns m's body.
    */
   detach(m, b) {
-    this.thaw(b); // (a part comes off it: it moves again)
-    if (m === b.obj) return b;
+    if (m === b.obj) { this.thaw(b); return b; }
     const own = this.bodies.find((x) => x.obj === m);
     if (own) return own;
-    (b.detached ||= new Set()).add(m);
+    return this.detachAll([m], b)[0] || b;
+  }
+
+  /**
+   * Parts ms come off loose thing b together: b's own shapes are built again once for all of them (one by one, a
+   * car losing its 176 Breakable parts at its first hit built its hulls 176 times over: a freeze of seconds).
+   * Returns the new loose things.
+   */
+  detachAll(ms, b) {
+    this.thaw(b); // (a part comes off it: it moves again)
+    const list = ms.filter((m) => m !== b.obj && !this.bodies.some((x) => x.obj === m));
+    if (!list.length) return [];
+    b.detached ||= new Set();
+    for (const m of list) b.detached.add(m);
     const rb = b.rb, t = rb.translation(), r = rb.rotation();
     for (let i = rb.numColliders() - 1; i >= 0; i--) this.world.removeCollider(rb.collider(i), false);
     const toLocal = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion(r.x, r.y, r.z, r.w), _one).invert();
     b.obj.updateWorldMatrix(true, true);
+    const off = [...b.detached];
     let left = false; // (anything of its own left? else it goes: an empty box would stay)
-    b.obj.traverse((x) => { if (!left && x.isMesh && !x.userData.lookPart && ![...b.detached].some((d) => isInside(x, d))) left = true; });
+    b.obj.traverse((x) => { if (!left && x.isMesh && !x.userData.lookPart && !off.some((d) => isInside(x, d))) left = true; });
     if (left) b.mass = this.addShapes(b.obj, rb, toLocal, new THREE.Box3().setFromObject(b.obj), b.detached);
     else { b.gone = true; rb.setEnabled(false); }
     b.bendable = null; // (what it has changed)
-    const nb = this.loosen(m);
-    if (!nb) return b;
-    nb.gen = (b.gen || 0) + 1;
-    const c = nb.rb.translation(), v = rb.linvel(), w = rb.angvel();
-    const d = new THREE.Vector3(c.x - t.x, c.y - t.y, c.z - t.z), sv = new THREE.Vector3(w.x, w.y, w.z).cross(d); // (its speed there: v + ω × r)
-    nb.rb.setLinvel({ x: v.x + sv.x, y: v.y + sv.y, z: v.z + sv.z }, true);
-    nb.rb.setAngvel(w, true);
-    nb.vel = b.vel;
-    return nb;
+    const v = rb.linvel(), w = rb.angvel(), out = [];
+    this.batch = true;
+    for (const m of list) {
+      let nb = null;
+      try { nb = this.loosen(m); } catch (e) { console.warn(e); }
+      if (!nb) continue;
+      nb.gen = (b.gen || 0) + 1;
+      const c = nb.rb.translation();
+      const d = new THREE.Vector3(c.x - t.x, c.y - t.y, c.z - t.z), sv = new THREE.Vector3(w.x, w.y, w.z).cross(d); // (its speed there: v + ω × r)
+      nb.rb.setLinvel({ x: v.x + sv.x, y: v.y + sv.y, z: v.z + sv.z }, true);
+      nb.rb.setAngvel(w, true);
+      nb.vel = b.vel;
+      out.push(nb);
+    }
+    this.batch = false;
+    this.updateStatic(); // (the floor around them, copied once for all)
+    return out;
   }
 
   /**
@@ -370,13 +391,19 @@ export class WalkPhysics {
     const list = [];
     b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && behaviourOfMesh(m) === 'breakable' && hasTris(m) && !off(m, b)) list.push(m); });
     const jit = () => (Math.random() - 0.5) * 2;
-    let n = 0;
-    for (const m of list) { // (outer ones first: traverse order)
+    const inList = new Set(list), byOwner = new Map();
+    for (const m of list) {
+      let up = false; // (inside another one that comes off: it goes with that one)
+      for (let o = m.parent; o && !up; o = o.parent) up = inList.has(o);
+      if (up) continue;
       let owner = null; // the loose thing that holds it now: its nearest ancestor that is one
       for (let o = m.parent; o && !owner; o = o.parent) owner = this.bodies.find((x) => x.obj === o && !x.gone) || null;
       if (!owner || off(m, owner)) continue;
-      const nb = this.detach(m, owner);
-      if (nb === owner) continue;
+      if (!byOwner.has(owner)) byOwner.set(owner, []);
+      byOwner.get(owner).push(m);
+    }
+    let n = 0;
+    for (const [owner, ms] of byOwner) for (const nb of this.detachAll(ms, owner)) { // (all of one owner's at once)
       { const km = nb.rb.mass(); nb.rb.applyImpulse({ x: jit() * km, y: Math.abs(jit()) * km, z: jit() * km }, true); } // (they jump off a little)
       nb.vel = null; // (its own next hit breaks it, not this one)
       n++;
@@ -428,10 +455,7 @@ export class WalkPhysics {
     this.breakablesOff(b);
     if (b.gone) return;
     const jit = () => (Math.random() - 0.5) * 2;
-    for (const m of this.nextLevel(b)) {
-      if (b.gone) break;
-      const nb = this.detach(m, b);
-      if (nb === b) continue;
+    for (const nb of this.detachAll(this.nextLevel(b), b)) { // (the whole level at once)
       { const km = nb.rb.mass(); nb.rb.applyImpulse({ x: jit() * km, y: Math.abs(jit()) * km, z: jit() * km }, true); } // (they jump off a little)
       nb.vel = null;
     }
@@ -617,7 +641,8 @@ export class WalkPhysics {
     if (box0.isEmpty()) return null;
     this.ensureWorld();
     const meshes = [];
-    obj.traverse((m) => { if (m.isMesh) { meshes.push(m); this.skip.add(m); } });
+    let fresh = false; // (a part of a loose thing: its meshes were left out of the floor copy already)
+    obj.traverse((m) => { if (m.isMesh) { meshes.push(m); if (!this.skip.has(m)) { fresh = true; this.skip.add(m); } } });
     this.markSkip();
     const c0 = box0.getCenter(new THREE.Vector3()), size = box0.getSize(new THREE.Vector3());
     const rb = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(c0.x, c0.y, c0.z).setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(calmOn() ? 0.8 : 0.2)); // (Calm: spinning dies out)
@@ -629,9 +654,8 @@ export class WalkPhysics {
     };
     b.born = performance.now(); // (Calm physics: a soft start)
     this.bodies.push(b);
-    this.staticDirty = true; // copy the floor around it (without it)
-    this.wakeNear(box0); // (what lay on it)
-    this.updateStatic();
+    if (fresh) { this.staticDirty = true; this.wakeNear(box0); } // copy the floor around it (without it); what lay on it falls — a part coming off a loose thing changes neither
+    if (!this.batch) this.updateStatic(); // (detachAll: once, after all of them)
     return b;
   }
 
@@ -956,10 +980,8 @@ export class WalkPhysics {
     }
     if (!fresh && dv >= DETACH_AT && sp >= DETACH_AT) { // a hard hit: the next level of its tree comes off (each part with what is under it)
       const parts = this.nextLevel(b);
-      for (const m of parts) {
-        if (b.gone) break;
-        const nb = this.detach(m, b);
-        const jit = () => (Math.random() - 0.5) * 2;
+      const jit = () => (Math.random() - 0.5) * 2;
+      for (const nb of this.detachAll(parts, b)) { // (the whole level at once)
         { const km = nb.rb.mass(); nb.rb.applyImpulse({ x: jit() * km, y: Math.abs(jit()) * km, z: jit() * km }, true); } // (they jump off a little)
         nb.vel = null; // (one level per hit: this hit doesn't count for it again)
       }
