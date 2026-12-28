@@ -161,6 +161,19 @@ body.walking #map-ctrls .sep { background: rgba(255, 255, 255, 0.5); }
 }
 #crosshair::before { left: 7px; top: 0; width: 2px; height: 16px; }
 #crosshair::after { top: 7px; left: 0; height: 2px; width: 16px; }
+/* Gun (5): four ticks around a gap as wide as the ball ([ / ] change it: gun.js syncCrosshair) */
+body.gun-aim #crosshair {
+  --t: 8px; width: calc(var(--gap, 12px) + 2 * var(--t)); height: calc(var(--gap, 12px) + 2 * var(--t));
+  margin: calc(-0.5 * (var(--gap, 12px) + 2 * var(--t))) 0 0 calc(-0.5 * (var(--gap, 12px) + 2 * var(--t)));
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.9)) top center / 2px var(--t) no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.9)) bottom center / 2px var(--t) no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.9)) left center / var(--t) 2px no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.9)) right center / var(--t) 2px no-repeat;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8));
+  transition: width 0.12s, height 0.12s, margin 0.12s;
+}
+body.gun-aim #crosshair::before, body.gun-aim #crosshair::after { display: none; }
 
 .hint {
   position: absolute; left: 50%; bottom: calc(80px + var(--safe-bottom)); transform: translateX(-50%);

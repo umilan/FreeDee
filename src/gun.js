@@ -95,10 +95,20 @@ export class WalkGun {
     app.viewer.requestRender?.();
   }
 
+  /** The crosshair shows the ball size while the Gun is on: four ticks around a gap as wide as the ball (12 px at 1×, 4–64 px). */
+  syncCrosshair() {
+    const on = !!this.app.walkGun && !this.app.mode.orbit && !this.app.tool, size = ballSize();
+    if (on === this._xOn && size === this._xSize) return;
+    this._xOn = on; this._xSize = size;
+    document.body.classList.toggle('gun-aim', on);
+    if (on) document.getElementById('crosshair')?.style.setProperty('--gap', `${Math.max(4, Math.round(12 * size ** 0.75))}px`);
+  }
+
   remove(b) { this.balls.splice(this.balls.indexOf(b), 1); b.mesh.removeFromParent(); }
 
   /** Each walking frame: keep firing while held, move the balls. */
   update(dt) {
+    this.syncCrosshair();
     if (!dt || dt <= 0) return;
     const f = this.firing;
     if (f) {
