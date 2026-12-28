@@ -30,6 +30,8 @@ export const DEFAULTS = {
   groundPlane: true,
   collisionBudget: 400000, // triangles: in bigger scenes small dense parts (≤ 3 m) collide as their boxes, so collision builds fast (0: always exact)
   evenSize: 1,         // Actions → Even faces (and mesh edit's Select menu): the faces' size × the mesh's average now (×; 0.25–4 — smaller: more faces)
+  evenFlat: 10,        // Even faces: how bent (°) the surface may be where faces still merge / turn — more: evener on curved surfaces, the shape changes more (1–45)
+  evenRounds: 5,       // Even faces: passes of split / merge / turn (1–10)
   reduceKeep: 50,      // Actions → Reduce: the share of triangles to keep, %
   libSource: 'models',  // Library: the source shown — models (Sketchfab), materials, textures (Poly Haven), icons (Iconify)
   libTexRes: '1k',     // Library → Materials / Textures: the images' size (1k, 2k, 4k)

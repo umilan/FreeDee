@@ -216,6 +216,14 @@ export class VertexSelect {
     if (this.lastWeld && (this.lastWeld.entry ? top === this.lastWeld.entry : true)) {
       return { id: 'weld', title: 'Weld', body: `<div class="paint-row paint-sliders"><label title="How far apart points may be and still merge — at the right end everything becomes one point">Distance <input type="range" data-k="vselWeld" min="0" max="1" step="0.01" value="${s.vselWeld}"><output class="vsel-weld-out">${this.weldInfo().label}</output></label></div>` };
     }
+    if (this._even) { // Even faces: its settings first, then the button (evenSelected)
+      const what = this.count ? 'the selected faces' : 'the whole mesh';
+      return { id: 'even', title: 'Even faces', noApply: true, body: `${sliderRow('evenSize', 'Size', 'The new faces\' size × the mesh\'s average now: 1 keeps about as many faces, smaller makes more (finer), larger fewer', 0.25, 4, 0.05, s.evenSize || 1, `${(+(s.evenSize || 1)).toFixed(2)}×`)}
+        ${sliderRow('evenFlat', 'Flat up to', 'How bent the surface may be where faces still merge and diagonals turn: more — evener on curved surfaces, but their shape changes more', 1, 45, 1, s.evenFlat ?? 10, `${s.evenFlat ?? 10}°`)}
+        ${sliderRow('evenRounds', 'Passes', 'Passes of split / merge / turn: more — evener, slower', 1, 10, 1, s.evenRounds ?? 5, `${s.evenRounds ?? 5}`)}
+        <p class="muted">Rebuilds ${what} at one size; the texture stays. Quads become triangles.</p>
+        <div class="paint-row vs-apply"><button class="btn primary" data-p="evengo" title="Rebuild the faces with these settings (one ⌘Z)">Even faces</button><button class="btn" data-p="evencancel" title="Close without changing anything (Esc)">Cancel</button></div>` };
+    }
     if (flattenLive(this)) return { id: 'flatten', title: 'Selection – Flatten', body: `<div class="paint-row paint-sliders vsel-flat vsel-flat-set">
         <label title="How many rings of points outside the selection ease into the flat patch — drag: it flattens again">Blend <input type="range" data-ls="vselBlend" min="0" max="6" step="1" value="${s.vselBlend}"><output>${s.vselBlend}</output></label>
         <label class="simp-merge" title="Merge the crowded points of the flattened patch to the spacing around it"><input type="checkbox" data-c="vselThin"${s.vselThin ? ' checked' : ''}> Thin</label>
@@ -233,7 +241,7 @@ export class VertexSelect {
   /** Apply (Esc): keep the adjusted action as it is and close its settings. True if there was one. */
   applyAdjust() {
     if (!this.adjustPart()) return false;
-    this.lastGrow = null; this._loopCycle = null; this._bridge = null; this._shaper = null; this._flat = null; this.lastWeld = null; this._repair = null;
+    this.lastGrow = null; this._loopCycle = null; this._bridge = null; this._shaper = null; this._flat = null; this.lastWeld = null; this._repair = null; this._even = false;
     this.render();
     return true;
   }
@@ -283,7 +291,7 @@ export class VertexSelect {
         <button class="btn small" data-p="leaveholes" title="Keep the holes">Leave</button>
       </div>` : ''}` : ''}${adj ? `
       ${adj.body}
-      <div class="paint-row vs-apply"><button class="btn primary" data-p="applyadj" title="Keep it as it is and close these settings (Esc)">Apply <kbd>Esc</kbd></button></div>` : ''}</div>
+      ${adj.noApply ? '' : `<div class="paint-row vs-apply"><button class="btn primary" data-p="applyadj" title="Keep it as it is and close these settings (Esc)">Apply <kbd>Esc</kbd></button></div>`}` : ''}</div>
       ${this.docked ? '' : `<div class="paint-row">
         <span class="paint-tip">${this.tip()}</span>
         <button class="btn small" data-p="undo" title="Undo (⌘Z)">Undo</button>
@@ -306,6 +314,11 @@ export class VertexSelect {
     live('growRings', (v) => `${v}`, regrowLive);
     live('growRandom', (v) => `${Math.round(v * 100)}%`, regrowLive);
     live('vselBlend', (v) => `${v}`, (v, done) => reflatten(this, !done));
+    live('evenSize', (v) => `${v.toFixed(2)}×`, () => {});
+    live('evenFlat', (v) => `${v}°`, () => {});
+    live('evenRounds', (v) => `${v}`, () => {});
+    on('evengo', () => { this._even = false; this.render(); evenSelected(this); });
+    on('evencancel', () => { this._even = false; this.render(); });
     on('extrude', () => extrude(this.app));
     on('inset', () => extrude(this.app, 'inset'));
     on('bevel', () => bevel(this.app));
@@ -815,7 +828,7 @@ export class VertexSelect {
     else if (id === 'flatten') { flatten(this); this.app.toolDone(); this.render(); } // its settings show
     else if (id === 'cap') capHoles(this);
     else if (id === 'repair') openRepair(this);
-    else if (id === 'even') evenSelected(this);
+    else if (id === 'even') { this._even = true; this.app.toolDone?.(); this.render(); } // its settings first (adjustPart), then Even faces
     else if (id === 'subdiv' || id === 'subsmooth') this.app.subdivide([this.mesh], id === 'subsmooth');
   }
 

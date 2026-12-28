@@ -6,8 +6,6 @@
 import * as THREE from 'three';
 
 const HI = 4 / 3, LO = 4 / 5;          // edges longer than HI × size split, shorter than LO × size merge
-const FLAT_MERGE = Math.cos(10 * Math.PI / 180), FLAT_FLIP = Math.cos(4 * Math.PI / 180); // (how flat around)
-const ROUNDS = 5;
 
 /** The edge length a mesh's triangles have on average (as equal-sided triangles of its area); only: triangles to count. */
 export function meanEdge(geom, only = null) {
@@ -31,10 +29,13 @@ export function evenRefusal(geom) {
 
 /**
  * Even faces of geom (a generator for busy.js drive): size × its mean edge length (meanEdge) is the new edge length;
- * only: per triangle, 1 where it may change (mesh edit's selected faces), or null for all. Returns
+ * only: per triangle, 1 where it may change (mesh edit's selected faces), or null for all; opts.flat: how bent (°) the
+ * surface may be where faces merge (diagonals turn within 40 % of it), opts.rounds: passes. Returns
  * { attributes, index, groups, before, after } — or null (nothing changed).
  */
-export function* evenSteps(geom, size = 1, only = null) {
+export function* evenSteps(geom, size = 1, only = null, opts = {}) {
+  const flat = Math.min(45, Math.max(1, opts.flat ?? 10)), ROUNDS = Math.round(Math.min(10, Math.max(1, opts.rounds ?? 5)));
+  const FLAT_MERGE = Math.cos(flat * Math.PI / 180), FLAT_FLIP = Math.cos(Math.max(1, flat * 0.4) * Math.PI / 180); // (how flat around)
   const PA = geom.attributes.position, I0 = geom.index ? geom.index.array : null, F0 = (I0 ? I0.length : PA.count) / 3;
   const L = meanEdge(geom, only) * size;
   if (!(L > 0)) return null;

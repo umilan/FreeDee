@@ -2147,6 +2147,8 @@ class App {
     el.querySelector('[data-s="even"]')?.addEventListener('click', () => { this._evenOpen = !this._evenOpen; this.renderSelection(); });
     if (this._evenOpen && el.querySelector('#even-size')) {
       this.bindSliderField(el, 'even-size', (v) => setSetting('evenSize', v));
+      this.bindSliderField(el, 'even-flat', (v) => setSetting('evenFlat', v));
+      this.bindSliderField(el, 'even-rounds', (v) => setSetting('evenRounds', v));
       el.querySelector('[data-s="evenGo"]').onclick = () => this.evenMeshes(sel, settings.evenSize || 1);
     }
     if (this._reduceOpen && el.querySelector('#reduce-keep')) {
@@ -4174,6 +4176,8 @@ class App {
   evenRowHtml() {
     const v = settings.evenSize || 1;
     return `<div class="reduce-box"><div class="row"><label for="even-size" title="The new faces' size × the mesh's average now: 1 keeps about as many faces, smaller makes more (finer), larger fewer">Size</label>${this.sliderField('even-size', { min: 0.25, max: 4, step: 0.05, value: v, def: 1, unit: '×' })}</div>
+      <div class="row"><label for="even-flat" title="How bent the surface may be where faces still merge and diagonals turn: more — evener on curved surfaces, but their shape changes more; less — only flat parts">Flat up to</label>${this.sliderField('even-flat', { min: 1, max: 45, step: 1, value: settings.evenFlat ?? 10, def: 10, unit: '°' })}</div>
+      <div class="row"><label for="even-rounds" title="Passes of split / merge / turn: more — evener, slower">Passes</label>${this.sliderField('even-rounds', { min: 1, max: 10, step: 1, value: settings.evenRounds ?? 5, def: 5, unit: '' })}</div>
       <div class="btn-row"><button class="btn small primary" data-s="evenGo" title="Rebuild the faces at this size">Even faces</button></div>
       <p class="muted">Long thin faces and long edges split, tiny faces merge where the surface is flat; texture seams and open edges stay. Quads become triangles. ⌘Z undoes.</p></div>`;
   }
@@ -4192,7 +4196,7 @@ class App {
       try { // Cancel: the meshes done so far go back
         for (const [i, g] of list.entries()) {
           const pre = list.length > 1 ? `Mesh ${i + 1} of ${list.length} · ` : '';
-          const made = await drive(evenSteps(g, size, only ? only(g) : null), (t, f) => tick(pre + t, f), i / list.length, (i + 1) / list.length);
+          const made = await drive(evenSteps(g, size, only ? only(g) : null, { flat: settings.evenFlat ?? 10, rounds: settings.evenRounds ?? 5 }), (t, f) => tick(pre + t, f), i / list.length, (i + 1) / list.length);
           before += trisOf(g);
           if (!made) { after += trisOf(g); continue; }
           const was = geomState(g);
