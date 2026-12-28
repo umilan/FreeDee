@@ -70,3 +70,53 @@ export function calmSettle(items, dt, skip, s = 1) {
     } else SLOW.delete(rb);
   }
 }
+
+const OVER = new Map(); // "body|body" → how long the two have been deep in each other (s)
+const TANGLED = new Set(); // "body|body": they don't collide until they come apart
+const TANGLE_T = 0.3; // s
+const key = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+
+/**
+ * Rapier's contact filter (step's hooks): two loose things found tangled (calmTangles) pass through each other —
+ * whatever else holds them (the ground, the floor, other things) still does.
+ */
+export const calmHooks = {
+  filterContactPair(c1, c2, b1, b2) { return b1 != null && b2 != null && TANGLED.has(key(b1, b2)) ? 0 : 1; },
+  filterIntersectionPair() { return true; },
+};
+
+/**
+ * After the frame's steps: two loose things deep in each other for TANGLE_T s — squashed into each other, or one
+ * started inside the other's hull (a hull can't follow a hollow car) — get let go of each other until their boxes
+ * part; else Rapier pushes them apart a little each step for ever, and the whole pile shakes (dancing).
+ * bodies: [{ rb, size }]; s: the person size.
+ */
+export function calmTangles(world, bodies, dt, s = 1) {
+  const size = new Map(bodies.map((b) => [b.rb.handle, b.size])), seen = new Set();
+  for (const b of bodies) {
+    for (let i = 0; i < b.rb.numColliders(); i++) {
+      const c = b.rb.collider(i);
+      world.contactPairsWith(c, (o) => {
+        const ob = o.parent();
+        if (!ob || ob.handle <= b.rb.handle || !size.has(ob.handle)) return;
+        const k = key(b.rb.handle, ob.handle);
+        seen.add(k);
+        if (TANGLED.has(k)) return;
+        let d = 0;
+        world.contactPair(c, o, (m) => { for (let j = 0; j < m.numContacts(); j++) d = Math.min(d, m.contactDist(j)); });
+        if (-d > Math.max(0.02 * s, 0.15 * Math.min(b.size, size.get(ob.handle)))) {
+          const t = (OVER.get(k) || 0) + dt;
+          if (t >= TANGLE_T) { TANGLED.add(k); OVER.delete(k); } else OVER.set(k, t);
+        } else OVER.delete(k);
+      });
+    }
+  }
+  for (const k of TANGLED) if (!seen.has(k)) TANGLED.delete(k); // (apart: they collide again)
+  for (const k of OVER.keys()) if (!seen.has(k)) OVER.delete(k);
+}
+
+/** A new world (or none): forget the tangles (body handles are reused). */
+export function calmForget() { OVER.clear(); TANGLED.clear(); }
+
+/** (For tests) how many pairs are let go of now. */
+export function calmTangleCount() { return TANGLED.size; }

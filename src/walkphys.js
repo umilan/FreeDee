@@ -19,7 +19,7 @@ import { behaviourOfMesh, hasSolid, isDetachable } from './behave.js';
 import { Impacts } from './impacts.js';
 import { Islands } from './islands.js';
 import { PieceBatches } from './piecebatch.js';
-import { calmOn, calmWorld, calmBefore, calmAfter, calmSettle } from './calmphys.js';
+import { calmOn, calmWorld, calmBefore, calmAfter, calmSettle, calmTangles, calmHooks, calmForget } from './calmphys.js';
 import { piecesAtOnce, piecesTouch, piecesCcd, stepHz, solverPasses, touchEvery, hullPoints } from './physquality.js';
 
 const G = 9.81;              // m/s²
@@ -391,8 +391,9 @@ export class WalkPhysics {
         hull.set([P[i] - n.x * t / 2, P[i + 1] - n.y * t / 2, P[i + 2] - n.z * t / 2], i * 2 + 3);
       }
       const rb = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(p.centre.x, p.centre.y, p.centre.z).setCcdEnabled(piecesCcd()).setLinearDamping(0.1).setAngularDamping(0.3)); // (CCD only near Realistic: small and short-lived; the ground plate is thick)
-      const desc = R.ColliderDesc.convexHull(hull) || R.ColliderDesc.ball(Math.max(0.01, Math.sqrt(p.area) / 2));
-      this.world.createCollider(desc.setMass(Math.max(0.005, p.area * t * density)).setFriction(0.6).setRestitution(0.15).setCollisionGroups(piecesTouch() ? 0xffffffff : PIECE_GROUPS), rb);
+      const ball = () => R.ColliderDesc.ball(Math.max(0.01, Math.sqrt(p.area) / 2));
+      const make = (d) => this.world.createCollider(d.setMass(Math.max(0.005, p.area * t * density)).setFriction(0.6).setRestitution(0.15).setCollisionGroups(piecesTouch() ? 0xffffffff : PIECE_GROUPS), rb);
+      try { make(R.ColliderDesc.convexHull(hull) || ball()); } catch { make(ball()); } // (a hull Rapier can't build throws only here)
       const k = 0.15 + Math.random() * 0.25, jit = () => (Math.random() - 0.5) * 1.5;
       rb.setLinvel({ x: v.x * k + jit(), y: v.y * k + jit() + 0.5, z: v.z * k + jit() }, true);
       rb.setAngvel({ x: jit() * 6, y: jit() * 6, z: jit() * 6 }, true);
@@ -501,7 +502,7 @@ export class WalkPhysics {
     obj.traverse((m) => { if (m.isMesh) { meshes.push(m); this.skip.add(m); } });
     this.markSkip();
     const c0 = box0.getCenter(new THREE.Vector3()), size = box0.getSize(new THREE.Vector3());
-    const rb = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(c0.x, c0.y, c0.z).setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(0.2));
+    const rb = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(c0.x, c0.y, c0.z).setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(calmOn() ? 0.8 : 0.2)); // (Calm: spinning dies out)
     const mass = this.addShapes(obj, rb, new THREE.Matrix4().makeTranslation(-c0.x, -c0.y, -c0.z), box0);
     const b = {
       obj, meshes, rb, mass, size: Math.max(size.x, size.y, size.z),
@@ -567,6 +568,7 @@ export class WalkPhysics {
       }
       return new Float32Array(out);
     };
+    const calm = calmOn();
     if (meshes.length && meshes.length <= MAX_PARTS) {
       for (const m of meshes) parts.push([pointsOf([m], hullPoints()), meshVolume(m), new THREE.Box3().setFromObject(m)]);
     } else {
@@ -576,13 +578,21 @@ export class WalkPhysics {
     const total = parts.reduce((s, p) => s + p[1], 0) || 1;
     const mass = Math.max(0.05, total * density);
     for (const [pts, vol, box] of parts) {
+      const bs = box.getSize(_p);
       let desc = pts.length >= 12 ? R.ColliderDesc.convexHull(pts) : null;
       if (!desc) { // flat or tiny: a thin box
         const s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()).applyMatrix4(toLocal);
         desc = R.ColliderDesc.cuboid(Math.max(s.x / 2, 0.01), Math.max(s.y / 2, 0.01), Math.max(s.z / 2, 0.01)).setTranslation(c.x, c.y, c.z);
       }
-      desc.setMass(Math.max(0.01, mass * (vol / total))).setFriction(0.7).setRestitution(0.05);
-      this.world.createCollider(desc, rb);
+      const box2 = () => { const s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()).applyMatrix4(toLocal); return R.ColliderDesc.cuboid(Math.max(s.x / 2, 0.01), Math.max(s.y / 2, 0.01), Math.max(s.z / 2, 0.01)).setTranslation(c.x, c.y, c.z); };
+      const pm = Math.max(0.01, mass * (vol / total));
+      // Calm physics: an even inertia, at least a solid 8 cm piece's — a 1 cm screw or badge had a millionth of what it
+      // should and a thousandth around one axis: numerically wild, it spun at full speed for ever
+      const L = Math.max(Math.max(bs.x, bs.y, bs.z), 0.08 * (this.app.personScale || 1)), Iq = pm * L * L / 6;
+      const com = box.getCenter(new THREE.Vector3()).applyMatrix4(toLocal);
+      const put = (d) => this.world.createCollider((calm ? d.setMassProperties(pm, { x: com.x, y: com.y, z: com.z }, { x: Iq, y: Iq, z: Iq }, { x: 0, y: 0, z: 0, w: 1 }) : d.setMass(pm)).setFriction(0.7).setRestitution(0.05), rb);
+      let col; try { col = put(desc); } catch { col = put(box2()); } // (a hull Rapier can't build throws only here: its box instead)
+      col.setActiveHooks(R.ActiveHooks.FILTER_CONTACT_PAIRS); // (Calm physics' tangle filter: calmHooks)
     }
     return mass;
   }
@@ -715,10 +725,11 @@ export class WalkPhysics {
     for (let i = 0; i < n; i++) {
       this.carry(dt / n);
       const snap = calm ? calmBefore([...this.bodies.map((b) => [b.rb, b.born]), ...this.pieces.map((pc) => [pc.rb, pc.born])], this.held?.b?.rb) : null;
-      w.step();
+      if (calm) w.step(this.evq ||= new R.EventQueue(false), calmHooks); else w.step(); // (Calm: with the tangle filter)
       if (this.keepAsleep?.length) { for (const rb of this.keepAsleep) if (rb.isValid?.() !== false) rb.sleep(); this.keepAsleep = null; } // (updateStatic)
       if (snap) calmAfter(snap, dt / n, ps);
     }
+    if (calm) calmTangles(w, this.bodies, dt, ps); // (deep in each other: let go of each other)
     if (calm) calmSettle(this.bodies.map((b) => [b.rb]), dt, this.held?.b?.rb, ps); // (rocking for ever: to sleep)
     this.crush(dt); // heavy things on Breakable ones
     const gy = this.app.physGroundY?.() ?? this.app.groundY;
@@ -903,6 +914,7 @@ export class WalkPhysics {
     clearTimeout(this.floorTimer); this.floorTimer = this.floorSince = null; this.floorMeshes?.clear();
     this.bodies = [];
     this.world?.free();
+    calmForget(); this.evq?.free?.(); this.evq = null;
     this.world = null; this.cc = null; this.capsule = null; this.fixed = []; this.region = null; this.staticKey = null;
     if (n) {
       this.app.toast(`${n === 1 ? 'The loose thing is' : `${n} loose things are`} back in place`, '', 1400);
