@@ -132,6 +132,14 @@ export class Input extends EventTarget {
         if (!e.repeat) this.emit('action', 'invertSel');
         return;
       }
+      // Alt+1 / 2 / 3: left panel tabs · Alt+7 / 8 / 9: right panel tabs (by key position: Alt+digit types ¡ ™ £… on a Mac)
+      // — also from a text field (the Library's search has the cursor when its tab opens): it leaves the field
+      if (e.altKey && !e.shiftKey && !e.metaKey && !e.ctrlKey && /^(Digit|Numpad)[1-9]$/.test(e.code)) {
+        e.preventDefault();
+        if (isTyping(e)) e.target.blur?.();
+        if (!e.repeat) this.emit('action', `panelTab${e.code.slice(-1)}`);
+        return;
+      }
       if (isTyping(e) || e.ctrlKey && e.code !== 'ControlLeft' || e.metaKey) return;
       const code = e.code;
       // § (the key left of 1 on ISO keyboards): cycle the views front · top · left · right · back · your own; Shift+§ goes back
@@ -144,12 +152,6 @@ export class Input extends EventTarget {
       if (!e.altKey && !e.metaKey && !e.ctrlKey && /^(Digit|Numpad)[0-9]$/.test(code) && document.body.classList.contains('walking')) {
         e.preventDefault();
         if (!e.repeat) this.emit('action', `walkTool${code.slice(-1)}`);
-        return;
-      }
-      // Alt+1 / 2 / 3: left panel tabs · Alt+7 / 8 / 9: right panel tabs (by key position: Alt+digit types ¡ ™ £… on a Mac)
-      if (e.altKey && !e.shiftKey && /^(Digit|Numpad)[1-9]$/.test(code)) {
-        e.preventDefault();
-        if (!e.repeat) this.emit('action', `panelTab${code.slice(-1)}`);
         return;
       }
       // Alt+W / A / S / D: align the selection top / left / bottom / right · Shift+H / Shift+V: flip it (like Figma; the 3D view)

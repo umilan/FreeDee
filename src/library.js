@@ -54,7 +54,7 @@ export class Library {
     el.querySelector('form').onsubmit = (e) => { e.preventDefault(); this.search(this.input.value); };
     let deb = 0;
     this.input.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(() => this.search(this.input.value), 450); });
-    this.input.addEventListener('keydown', (e) => e.stopPropagation()); // (typing is not the app's shortcuts)
+    this.input.addEventListener('keydown', (e) => { if (!(e.altKey && /^(Digit|Numpad)[1-9]$/.test(e.code))) e.stopPropagation(); }); // (typing is not the app's shortcuts)
     this.moreRow.querySelector('button').onclick = () => this.more();
     const filter = el.querySelector('.lib-filter');
     const mark = () => {
@@ -101,7 +101,7 @@ export class Library {
         <p class="muted">Kept in this browser only and sent only to Sketchfab. Searching works without it.</p>
       </div>`;
       const f = box.querySelector('form'), inp = f.querySelector('input');
-      inp.addEventListener('keydown', (e) => e.stopPropagation());
+      inp.addEventListener('keydown', (e) => { if (!(e.altKey && /^(Digit|Numpad)[1-9]$/.test(e.code))) e.stopPropagation(); });
       f.onsubmit = (e) => { e.preventDefault(); const v = inp.value.trim(); if (!v) return; this.token = v; this.renderToken(); this.renderGrid(); this.app.toast('Sketchfab token saved', '', 1400); };
     }
     const rm = box.querySelector('[data-tk="remove"]');

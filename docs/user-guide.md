@@ -388,7 +388,7 @@ Settings are saved in the browser. Walking settings are in the **Walk** tab, sho
 | Shift+L | polyline lasso (objects; points in mesh edit) |
 | ⇧⌘G | ungroup the selected group |
 | ⌘D | duplicate the selection |
-| Alt+1 · Alt+2 · Alt+3 | left panel: Layers · Materials · Library (again: close it; from another tab: switch to it) |
+| Alt+1 · Alt+2 · Alt+3 | left panel: Layers · Materials · Library (again: close it; from another tab: switch to it — also from a search field) |
 | Alt+7 · Alt+8 · Alt+9 | right panel: Design · Settings · Help (again: close it) |
 | Alt+L · Alt+Shift+L | collapse · expand all |
 | ⌘⇧H | hide / show the selection |

@@ -132,7 +132,7 @@ class PhPane {
     this.input = el.querySelector('input'); this.grid = el.querySelector('.lib-grid'); this.status = el.querySelector('.lib-status'); this.moreRow = el.querySelector('.lib-more');
     el.querySelector('form').onsubmit = (e) => { e.preventDefault(); this.n = PAGE; this.render(); };
     this.input.addEventListener('input', () => { this.n = PAGE; this.render(); });
-    this.input.addEventListener('keydown', (e) => e.stopPropagation());
+    this.input.addEventListener('keydown', (e) => { if (!(e.altKey && /^(Digit|Numpad)[1-9]$/.test(e.code))) e.stopPropagation(); });
     el.querySelector('.lib-chips').onclick = (e) => { const b = e.target.closest('[data-cat]'); if (b) { this.cat = b.dataset.cat; this.n = PAGE; this.render(); } };
     el.querySelector('.lib-filter').onclick = (e) => { const b = e.target.closest('[data-res]'); if (b) { setSetting('libTexRes', b.dataset.res); this.render(); } };
     this.moreRow.querySelector('button').onclick = () => { this.n += PAGE; this.render(); };
@@ -173,7 +173,7 @@ class IconPane {
     let deb = 0;
     el.querySelector('form').onsubmit = (e) => { e.preventDefault(); this.search(); };
     this.input.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(() => this.search(), 400); });
-    this.input.addEventListener('keydown', (e) => e.stopPropagation());
+    this.input.addEventListener('keydown', (e) => { if (!(e.altKey && /^(Digit|Numpad)[1-9]$/.test(e.code))) e.stopPropagation(); });
     el.querySelector('.lib-filter').onclick = (e) => { const b = e.target.closest('[data-style]'); if (b) { setSetting('libIconStyle', b.dataset.style); this.search(); } };
     bindGrid(hub, this.grid);
   }
