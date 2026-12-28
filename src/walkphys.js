@@ -133,7 +133,10 @@ export class WalkPhysics {
     for (let i = rb.numColliders() - 1; i >= 0; i--) this.world.removeCollider(rb.collider(i), false);
     const toLocal = new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), new THREE.Quaternion(r.x, r.y, r.z, r.w), _one).invert();
     b.obj.updateWorldMatrix(true, true);
-    b.mass = this.addShapes(b.obj, rb, toLocal, new THREE.Box3().setFromObject(b.obj), b.detached);
+    let left = false; // (anything of its own left? else it goes: an empty box would stay)
+    b.obj.traverse((x) => { if (!left && x.isMesh && !x.userData.lookPart && ![...b.detached].some((d) => isInside(x, d))) left = true; });
+    if (left) b.mass = this.addShapes(b.obj, rb, toLocal, new THREE.Box3().setFromObject(b.obj), b.detached);
+    else { b.gone = true; rb.setEnabled(false); }
     b.bendable = null; // (what it has changed)
     const nb = this.loosen(m);
     if (!nb) return b;
@@ -321,6 +324,21 @@ export class WalkPhysics {
     const under = this.underPlayer();
     if (under && (under === g || isInside(under, g))) return m;
     return g;
+  }
+
+  /**
+   * What comes off loose thing b at a hard hit: the next level of its tree — the children of its root (through groups
+   * with one child), each with all under it, that have a Detachable mesh in them. Each, loose then, loses its own
+   * next level at its next hard hit, down to single meshes.
+   */
+  nextLevel(b) {
+    const off = (x) => b.detached && [...b.detached].some((d) => isInside(x, d));
+    const meshy = (c) => { let y = false; c.traverse((q) => { if (!y && q.isMesh && !q.userData.lookPart && !off(q)) y = true; }); return y; };
+    const det = (c) => { let y = false; c.traverse((q) => { if (!y && isDetachable(q) && !q.userData.lookPart && !off(q)) y = true; }); return y; };
+    const kids = (o) => o.children.filter((c) => !c.userData.lookPart && !off(c) && meshy(c));
+    let root = b.obj;
+    for (let k = kids(root); !root.isMesh && k.length === 1; k = kids(root)) root = k[0]; // (wrapper groups)
+    return kids(root).filter(det);
   }
 
   /** Knock Detachable part m off where it is (a hit from a loose thing or from you): at p, velocity v (m/s) given to it. */
@@ -806,20 +824,20 @@ export class WalkPhysics {
       b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && !(b.detached && [...b.detached].some((x) => isInside(m, x)))) { const k = behaviourOfMesh(m); if (k === 'bendable') b.bendable.push(m); if (k === 'breakable') b.breakable.push(m); } });
     }
     if (b.breakable.length && dv >= BREAK_AT && sp >= BREAK_AT) this.breakOnLanding(b, was, dv);
-    if (calmOn() && (b.gen || 0) >= CHAIN) return; // (Calm physics: knocked loose by something knocked loose — it knocks nothing more off)
-    if (dv >= HIT_DETACH_AT && sp >= HIT_DETACH_AT) this.hitDetachables(b, was, dv); // what it fell on / ran into
-    if (dv >= HIT_BEND_AT && sp >= HIT_BEND_AT) this.hitBendables(b, was, dv);
-    if (dv >= HIT_BREAK_AT && sp >= HIT_BREAK_AT) this.hitBreakables(b, was, dv);
-    if (dv >= DETACH_AT && sp >= DETACH_AT) { // Detachable parts come off when it lands hard
-      const parts = new Set(); // (each with its group: this.unit)
-      b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && !b.detached?.has(m) && isDetachable(m)) { const u = this.unit(m); if (u !== b.obj && isInside(u, b.obj) && !b.detached?.has(u)) parts.add(u); } });
-      for (const u of [...parts]) if ([...parts].some((x) => x !== u && isInside(u, x))) parts.delete(u); // (inside another one that comes off)
+    if (!calmOn() || (b.gen || 0) < CHAIN) { // (Calm physics: knocked loose by something knocked loose — it knocks nothing more off others)
+      if (dv >= HIT_DETACH_AT && sp >= HIT_DETACH_AT) this.hitDetachables(b, was, dv); // what it fell on / ran into
+      if (dv >= HIT_BEND_AT && sp >= HIT_BEND_AT) this.hitBendables(b, was, dv);
+      if (dv >= HIT_BREAK_AT && sp >= HIT_BREAK_AT) this.hitBreakables(b, was, dv);
+    }
+    if (dv >= DETACH_AT && sp >= DETACH_AT) { // a hard hit: the next level of its tree comes off (each part with what is under it)
+      const parts = this.nextLevel(b);
       for (const m of parts) {
+        if (b.gone) break;
         const nb = this.detach(m, b);
         const jit = () => (Math.random() - 0.5) * 2;
         nb.rb.applyImpulse({ x: jit() * nb.mass, y: Math.abs(jit()) * nb.mass, z: jit() * nb.mass }, true); // (they jump off a little)
       }
-      if (parts.size) { b.bendable = null; return; } // (what is left of it: looked at again next time)
+      if (parts.length) { b.bendable = null; return; } // (what is left of it: looked at again next time)
     }
     if (dv < BEND_AT || sp < BEND_AT || !b.bendable.length) return;
     const dir = new THREE.Vector3(was.x, was.y, was.z).normalize(), t = b.rb.translation();
