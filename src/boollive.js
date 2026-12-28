@@ -8,7 +8,7 @@
 // the session ({ boolg } / { boolApply } steps); saving a file writes the result.
 import * as THREE from 'three';
 import { settings, setSetting } from './settings.js';
-import { meshesOf, itemsOf, combine, trisOf, BUSY_TRIS } from './boolean.js';
+import { meshesOf, itemsOf, combine, trisOf, BUSY_TRIS, ownMaterial } from './boolean.js';
 import { runBusy } from './busy.js';
 
 const GROUPS = new Set();          // every live Boolean group made or replayed
@@ -223,10 +223,15 @@ export class LiveBoolean {
       const mode = selected ? 'ghost' : 'hidden';
       let set = this.touched.get(g);
       if (!set) this.touched.set(g, (set = new Set()));
+      if (ops.length < 2) { // nothing to combine (one shape left): it shows as itself, not hidden behind no result
+        for (const m of [...set]) { this.restore(m); set.delete(m); collide = true; }
+        continue;
+      }
       for (const o of ops) for (const m of meshesOf(o)) {
         set.add(m);
         const cur = m.material, isStand = (x) => x?.userData?.boolStand;
         if (Array.isArray(cur) ? !cur.some(isStand) : !isStand(cur)) REAL.set(m, cur);
+        else if (!REAL.has(m)) REAL.set(m, Array.isArray(cur) ? cur.map(ownMaterial) : ownMaterial(cur)); // (came in wearing a stand-in: a copy of a shape in the group)
         const real = REAL.get(m);
         const want = Array.isArray(real) ? real.map((x) => standIn(x, mode)) : standIn(real, mode);
         if (Array.isArray(want) ? !(Array.isArray(cur) && want.every((x, i) => cur[i] === x)) : cur !== want) m.material = want;

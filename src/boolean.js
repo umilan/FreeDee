@@ -154,6 +154,9 @@ function cutterGeometry(shape) {
 }
 
 
+/** A material's own one, not a stand-in lent to it (a live Boolean group's see-through / hidden look, mesh edit's…). */
+export function ownMaterial(x) { let n = 0; while (x?.userData?.editDim && x.userData.dimOf && n++ < 8) x = x.userData.dimOf; return x; }
+
 /** Insert o into par at index i. */
 function insert(par, o, i) {
   par.add(o);
@@ -336,6 +339,7 @@ export class BooleanTool {
     const rec = { op, am: arr(A.matrix), ra: itemsOf(A, par).map((x) => arr(x.rel)), b: refs };
     let m;
     try { m = boolStep(A, Bs, rec); } catch (err) { console.warn(err); app.toast('Couldn\'t combine these shapes (a Boolean needs closed shapes)', 'warn', 2600); return; }
+    if (m) m.material = Array.isArray(m.material) ? m.material.map(ownMaterial) : ownMaterial(m.material); // (shapes in a live Boolean group wear stand-ins)
     const opRec = { bool: app.layerPath(e, A), ...rec, ...(keep ? { keep: true } : {}), name: m?.name };
     const gone = [A, ...(keep ? [] : Bs)].map((o) => ({ o, par: o.parent, i: o.parent.children.indexOf(o) }));
     this.swapNodes(m, A, gone, [{ e, op: opRec }, ...extra], `${OP_LABEL[op]}`);
