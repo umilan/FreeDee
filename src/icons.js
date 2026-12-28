@@ -52,6 +52,7 @@ const P = {
   slide: '<rect width="18" height="18" x="3" y="3" rx="1"/><path d="M9 3v18" stroke-dasharray="2 2"/><path d="M15 3v18"/><path d="M11 12h6m-2-2 2 2-2 2"/>', // the app\'s own: a face with an edge slid across
   wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>', // Lucide wrench
   external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>', // Lucide external-link
+  evenMesh: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/><path d="M15 3v18"/>', // Lucide grid-3x3: Even faces
   weld: '<path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/>', // Lucide flame
   toolbox: '<path d="M3 10h18v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="m3 10 2-4h14l2 4"/><path d="M9 6V4h6v2"/><path d="M3 14h7"/><path d="M14 14h7"/><rect width="4" height="3" x="10" y="12.5" rx="0.5"/>', // the app's own: a toolbox
   selPoint: '<path d="M7 5h12v14H5V7" opacity=".45"/><circle cx="5" cy="5" r="2.5" fill="currentColor"/>', // the app's own: a corner point

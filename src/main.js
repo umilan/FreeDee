@@ -102,6 +102,7 @@ import { showSavePanel } from './savepanel.js';
 import { subdivideGeometry } from './subdivide.js';
 import { runBusy, drive } from './busy.js';
 import { reduceSteps, trisOf } from './reduce.js';
+import { evenSteps, evenRefusal } from './evenfaces.js';
 import { gifTexture, isGifTexture, tickGifs } from './gifanim.js';
 import { ObjectSymmetry, withMirrors } from './objsym.js';
 import { ToolDock } from './tooldock.js';
@@ -2126,8 +2127,9 @@ class App {
         <button class="btn small primary" data-s="fit" title="Fit in view and orbit around it (A)">Fit (A)</button>
         ${dis(meshes && !this.meshEdit, `<div class="btn-group" role="group" aria-label="Subdivide"><button class="btn small" data-s="subdiv" title="Split every face of the selected meshes into quads (a quad into 4, a triangle into 3) — the shape stays as it is. Again: finer">Subdivide</button><button class="btn small" data-s="subsmooth" title="Split every face into quads and round the shape (Catmull-Clark) — a cube becomes a rounded box. Again: smoother">Smooth</button></div>`)}
         ${dis(meshes && !this.meshEdit, `<button class="btn small${this._reduceOpen ? ' active' : ''}" data-s="reduce" title="Reduce: fewer triangles for the selected meshes — keep the share you set (low poly), the shape as close as it goes">${icon('triangle')} Reduce</button>`)}
+        ${dis(meshes && !this.meshEdit, `<button class="btn small${this._evenOpen ? ' active' : ''}" data-s="even" title="Even faces: rebuild the selected meshes' triangles at one size — long thin slivers and long edges split, tiny faces merged where the surface is flat. The texture stays where it is">${icon('evenMesh')} Even</button>`)}
         ${dis(meshes && !this.meshEdit && sel.length === 1, `<button class="btn small" data-s="repair" title="Repair mesh: find what is broken — points not joined, broken triangles, flipped faces (dark patches), holes, loose pieces — and fix it (opens mesh edit with its rows)">${icon('wrench')} Repair</button>`)}
-      </div>${meshes && !this.meshEdit && this._reduceOpen ? this.reduceRowHtml(tris) : ''}${this.objSym.linkHtml(sel)}${this.objSym.sectionHtml(sel)}${this.liveBool.sectionHtml(sel)}${this.boolTool.sectionHtml(sel)}${this.decals.sectionHtml(sel)}`;
+      </div>${meshes && !this.meshEdit && this._reduceOpen ? this.reduceRowHtml(tris) : ''}${meshes && !this.meshEdit && this._evenOpen ? this.evenRowHtml() : ''}${this.objSym.linkHtml(sel)}${this.objSym.sectionHtml(sel)}${this.liveBool.sectionHtml(sel)}${this.boolTool.sectionHtml(sel)}${this.decals.sectionHtml(sel)}`;
     this.bindLookRows(el, sel);
     this.bindAdjustRows(el, sel);
     this.gizmo.bindPanel(el);
@@ -2142,6 +2144,11 @@ class App {
     el.querySelector('[data-s="subdiv"]')?.addEventListener('click', () => this.subdivide(sel, false));
     el.querySelector('[data-s="repair"]')?.addEventListener('click', () => this.repairMesh(sel[0]));
     el.querySelector('[data-s="reduce"]')?.addEventListener('click', () => { this._reduceOpen = !this._reduceOpen; this.renderSelection(); });
+    el.querySelector('[data-s="even"]')?.addEventListener('click', () => { this._evenOpen = !this._evenOpen; this.renderSelection(); });
+    if (this._evenOpen && el.querySelector('#even-size')) {
+      this.bindSliderField(el, 'even-size', (v) => setSetting('evenSize', v));
+      el.querySelector('[data-s="evenGo"]').onclick = () => this.evenMeshes(sel, settings.evenSize || 1);
+    }
     if (this._reduceOpen && el.querySelector('#reduce-keep')) {
       const est = el.querySelector('[data-reduce-est]');
       this.bindSliderField(el, 'reduce-keep', (v) => { setSetting('reduceKeep', v); if (est) est.textContent = `${Math.round(tris).toLocaleString()} → about ${Math.round(tris * v / 100).toLocaleString()} triangles`; });
@@ -4159,6 +4166,51 @@ class App {
       apply('now');
       this.toast(`Reduced: ${Math.round(before).toLocaleString()} → ${Math.round(after).toLocaleString()} triangles — ⌘Z undoes`, '', 2400);
       const undo = () => { apply('was'); this.toast('Undone: Reduce', '', 1000); return () => { apply('now'); this.toast('Redone: Reduce', '', 1000); return undo; }; };
+      this.pushUndo({ undo });
+    });
+  }
+
+  /** Actions → Even faces: the row with Size (× the mesh's average edge now; 0.05 steps with Shift: 5 %) and Even faces. */
+  evenRowHtml() {
+    const v = settings.evenSize || 1;
+    return `<div class="reduce-box"><div class="row"><label for="even-size" title="The new faces' size × the mesh's average now: 1 keeps about as many faces, smaller makes more (finer), larger fewer">Size</label>${this.sliderField('even-size', { min: 0.25, max: 4, step: 0.05, value: v, def: 1, unit: '×' })}</div>
+      <div class="btn-row"><button class="btn small primary" data-s="evenGo" title="Rebuild the faces at this size">Even faces</button></div>
+      <p class="muted">Long thin faces and long edges split, tiny faces merge where the surface is flat; texture seams and open edges stay. Quads become triangles. ⌘Z undoes.</p></div>`;
+  }
+
+  /**
+   * Even faces (evenfaces.js) for the meshes in sel at size × their average edge; only(geom): per triangle, 1 where
+   * it may change (mesh edit: the selected faces) — or null for all. The progress card (Cancel puts them back); one ⌘Z.
+   */
+  evenMeshes(sel, size, only = null) {
+    return runBusy(this, async (tick) => {
+      const geoms = new Set(), refused = new Set();
+      for (const o of sel) o?.traverse((x) => { if (x.isMesh && !x.isInstancedMesh && !x.userData.lookPart && !x.userData.measurePart && x.geometry?.attributes?.position && trisOf(x.geometry) >= 1) { const why = evenRefusal(x.geometry); if (why) refused.add(why); else geoms.add(x.geometry); } });
+      if (!geoms.size) { this.toast(refused.size ? `Even faces can't change ${[...refused].join(' or ')}` : 'No meshes to even', 'warn', 2400); return; }
+      const list = [...geoms], steps = [];
+      let before = 0, after = 0;
+      try { // Cancel: the meshes done so far go back
+        for (const [i, g] of list.entries()) {
+          const pre = list.length > 1 ? `Mesh ${i + 1} of ${list.length} · ` : '';
+          const made = await drive(evenSteps(g, size, only ? only(g) : null), (t, f) => tick(pre + t, f), i / list.length, (i + 1) / list.length);
+          before += trisOf(g);
+          if (!made) { after += trisOf(g); continue; }
+          const was = geomState(g);
+          setGeomState(g, { attrs: { ...made.attributes }, index: made.index, groups: made.groups, quads: null, ngons: null });
+          after += trisOf(g);
+          steps.push({ g, was, now: geomState(g) });
+        }
+        await tick('Updating…', 1);
+      } catch (e) { for (const s of steps) { setGeomState(s.g, s.was); this.vsel.changed(s.g); } throw e; }
+      if (!steps.length) { this.toast('Already even — nothing to change at that size', '', 1800); return; }
+      const apply = (k) => {
+        for (const s of steps) { setGeomState(s.g, s[k]); this.vsel.changed(s.g); }
+        if (this.meshEdit) { this.vsel.sel = null; this.vsel.syncMesh(); this.vsel.recount(); this.vsel.render(); }
+        this.scheduleColliderRebuild(); this.viewer.requestRender?.(); this.renderSelection();
+      };
+      apply('now');
+      this.toast(`Even faces: ${Math.round(before).toLocaleString()} → ${Math.round(after).toLocaleString()} triangles — ⌘Z undoes`, '', 2400);
+      const undo = () => { apply('was'); this.toast('Undone: Even faces', '', 1000); return () => { apply('now'); this.toast('Redone: Even faces', '', 1000); return undo; }; };
       this.pushUndo({ undo });
     });
   }

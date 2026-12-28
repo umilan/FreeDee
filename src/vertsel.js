@@ -799,6 +799,7 @@ export class VertexSelect {
       { id: 'cap', label: 'Cap holes', ic: 'square', title: has ? 'Close the holes that touch the selection with a flat face each' : 'Close every hole of the mesh (not the border of an open sheet such as a plane)' },
       { id: 'repair', label: 'Repair mesh', ic: 'wrench', title: 'Find what is broken in the mesh — points not joined, broken triangles, flipped faces (dark patches), holes, loose pieces — and fix it (its rows show in the panel)' },
       { id: 'subdiv', label: 'Subdivide', ic: 'selFace', title: 'Split every face of the mesh into quads (a quad into 4) — the shape stays as it is' },
+      { id: 'even', label: 'Even faces', ic: 'evenMesh', title: has ? 'Rebuild the selected faces at one size (Settings: Actions → Even faces → Size) — long thin slivers split, tiny faces merge where flat; the texture stays' : 'Rebuild the mesh\'s faces at one size (Size: Actions → Even faces) — long thin slivers split, tiny faces merge where flat; the texture stays' },
       { id: 'subsmooth', label: 'Subdivide smooth', ic: 'primSphere', title: 'Split every face into quads and round the mesh (Catmull-Clark) — a cube becomes a rounded box' },
     ];
   }
@@ -814,6 +815,7 @@ export class VertexSelect {
     else if (id === 'flatten') { flatten(this); this.app.toolDone(); this.render(); } // its settings show
     else if (id === 'cap') capHoles(this);
     else if (id === 'repair') openRepair(this);
+    else if (id === 'even') evenSelected(this);
     else if (id === 'subdiv' || id === 'subsmooth') this.app.subdivide([this.mesh], id === 'subsmooth');
   }
 
@@ -1409,4 +1411,17 @@ function segDist(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
   const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/** Select menu → Even faces: the selected faces (all their points selected) — or the whole mesh with none — at Actions → Even faces → Size (evenfaces.js). */
+function evenSelected(vs) {
+  const d = vs.data(), sel = vs.sel;
+  const only = d && sel && vs.count ? (g) => {
+    const I = g.index.array, F = I.length / 3, ok = new Uint8Array(F);
+    let n = 0;
+    for (let t = 0; t < F; t++) if (sel[d.gid[I[3 * t]]] && sel[d.gid[I[3 * t + 1]]] && sel[d.gid[I[3 * t + 2]]]) { ok[t] = 1; n++; }
+    return n ? ok : null;
+  } : null;
+  if (only && !only(vs.mesh.geometry)) { vs.app.toast('Select whole faces to even them (or nothing: the whole mesh)', '', 2200); return; }
+  vs.app.evenMeshes([vs.mesh], settings.evenSize || 1, only);
 }

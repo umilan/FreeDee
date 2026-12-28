@@ -1,4 +1,5 @@
 // File gathering (drag & drop, folders, ZIP) and format dispatch.
+import { SpecGloss } from './specgloss.js';
 import { parseSvg } from './svgimport.js';
 import * as THREE from 'three';
 import { gifTexture } from './gifanim.js';
@@ -246,6 +247,7 @@ async function parseModel({ name, buffer, manager, path, renderer, onProgress, f
       const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
       const dec = await sharedDecoders(renderer);
       const loader = new GLTFLoader(manager).setDRACOLoader(dec.draco).setKTX2Loader(dec.ktx2).setMeshoptDecoder(dec.meshopt);
+      loader.register((parser) => new SpecGloss(parser)); // (older specular-glossiness materials: textured again — specgloss.js)
       const gltf = await loader.parseAsync(buffer, path);
       const object = gltf.scene || gltf.scenes[0];
       return { object, animations: gltf.animations, meta: { mpu: 1, mpuSource: 'glTF (metres by spec)', mpuConfidence: 'high' } };

@@ -16,7 +16,7 @@ import { settings } from './settings.js';
 import { objectForFace, firstHit, patchCollider } from './physics.js';
 import { runBusy } from './busy.js';
 import { behaviourOfMesh, hasSolid, isDetachable } from './behave.js';
-import { bodyBreaks, bodyPower, heldTouching, runBreak, runInto } from './bodyhit.js';
+import { bodyBreaks, bodyPower, heldHit, heldImpact, heldNewContact, runBreak, runInto } from './bodyhit.js';
 import { Impacts } from './impacts.js';
 import { Islands } from './islands.js';
 import { PieceBatches } from './piecebatch.js';
@@ -875,10 +875,12 @@ export class WalkPhysics {
     calmWorld(w);
     for (let i = 0; i < n; i++) {
       this.carry(dt / n);
+      const hb = this.held?.b?.rb, hv = hb && hb.linvel(); // (what you carry: its speed before the step — the step's change is the hit: heldHit)
       const snap = calm ? calmBefore([...this.bodies.map((b) => [b.rb, b.born]), ...this.pieces.map((pc) => [pc.rb, pc.born])], this.held?.b?.rb) : null;
       if (calm) w.step(this.evq ||= new R.EventQueue(false), calmHooks); else w.step(); // (Calm: with the tangle filter)
       if (this.keepAsleep?.length) { for (const rb of this.keepAsleep) if (rb.isValid?.() !== false) rb.sleep(); this.keepAsleep = null; } // (updateStatic)
       if (snap) calmAfter(snap, dt / n, ps);
+      if (hv && this.held?.b?.rb === hb) heldHit(this, this.held, hv, hb.linvel());
     }
     if (calm) calmTangles(w, this.bodies, dt, ps); // (deep in each other: let go of each other)
     if (calm) calmSettle(this.bodies.map((b) => [b.rb]), dt, this.held?.b?.rb, ps); // (rocking for ever: to sleep)
@@ -917,6 +919,7 @@ export class WalkPhysics {
         if (b.detached) for (const c of this.bodies) if (b.detached.has(c.obj)) c.dirty = true; // (parts that came off: placed again, not carried along)
       }
       this.landing(b);
+      if (this.held?.b === b && b.gone) this.release(); // (what you carried broke up or came apart: nothing left in your hand)
     }
     const now = performance.now();
     for (const pc of [...this.pieces]) {
@@ -970,13 +973,20 @@ export class WalkPhysics {
    */
   landing(b) {
     if (b.gone) return;
-    const v = b.rb.linvel(), was = b.vel;
+    const v = b.rb.linvel();
+    let was = b.vel;
     b.vel = { x: v.x, y: v.y, z: v.z };
-    if (!was) return;
     const held = this.held?.b === b; // what you carry hits as well — when it really touches something (swinging through the air is no hit: bodyhit.js)
-    if (held && !heldTouching(this, b)) return;
-    const dv = Math.hypot(v.x - was.x, v.y - was.y, v.z - was.z), sp = Math.hypot(was.x, was.y, was.z);
-    const fresh = held || performance.now() - (b.born || 0) < DETACH_GRACE * 1000; // (in your hand: it doesn't come apart a level)
+    let dv, sp;
+    if (held) { // (your hand sets its speed each step: the hit is what a physics step itself changed — heldHit)
+      const h = this.held, hit = heldImpact(h);
+      if (!heldNewContact(this, b) || !hit) return; // (only a new touch: dragging it along the floor is no hit)
+      ({ was, dv, sp } = hit);
+    } else {
+      if (!was) return;
+      dv = Math.hypot(v.x - was.x, v.y - was.y, v.z - was.z); sp = Math.hypot(was.x, was.y, was.z);
+    }
+    const fresh = !held && performance.now() - (b.born || 0) < DETACH_GRACE * 1000; // (in your hand too it comes apart a level when it hits hard)
     if (!fresh && dv >= DETACH_AT && sp >= DETACH_AT && this.breakablesOff(b)) b.bendable = null; // (its Breakable parts fly off first; they break at their own next hit)
     if (b.gone) return;
     if (!b.bendable) {
