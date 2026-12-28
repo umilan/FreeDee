@@ -175,14 +175,15 @@ export function calmFreeze(items, dt, skip, s = 1) {
     if (!rb || rb === skip || FROZEN.has(rb) || !rb.isDynamic()) continue;
     if (rb.isSleeping()) { WATCH.delete(rb); continue; } // (asleep already: as still as it gets)
     const t = rb.translation(), q = rb.rotation(), w = WATCH.get(rb);
-    if (!w) { WATCH.set(rb, { t: 0, p: [t.x, t.y, t.z], q: [q.x, q.y, q.z, q.w] }); continue; }
+    if (!w) { WATCH.set(rb, { t: 0, n: 0, p: [t.x, t.y, t.z], q: [q.x, q.y, q.z, q.w] }); continue; }
     if ((w.t += dt) < FREEZE_T) continue;
     const d = Math.hypot(t.x - w.p[0], t.y - w.p[1], t.z - w.p[2]);
     const ang = 2 * Math.acos(Math.min(1, Math.abs(q.x * w.q[0] + q.y * w.q[1] + q.z * w.q[2] + q.w * w.q[3])));
-    if (d < FREEZE_D * s + 0.05 * size && ang < FREEZE_A) {
+    const still = d < FREEZE_D * s + 0.05 * size;
+    if (still && (ang < FREEZE_A || ++w.n >= 3)) { // (spinning on the spot for 3 watches: still too)
       rb.setLinvel({ x: 0, y: 0, z: 0 }, false); rb.setAngvel({ x: 0, y: 0, z: 0 }, false);
       rb.setBodyType(1, false); // (RigidBodyType.Fixed)
       FROZEN.add(rb); WATCH.delete(rb);
-    } else WATCH.set(rb, { t: 0, p: [t.x, t.y, t.z], q: [q.x, q.y, q.z, q.w] });
+    } else WATCH.set(rb, { t: 0, n: still ? w.n : 0, p: [t.x, t.y, t.z], q: [q.x, q.y, q.z, q.w] });
   }
 }

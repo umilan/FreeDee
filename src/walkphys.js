@@ -130,17 +130,19 @@ export class WalkPhysics {
   /** Push a rigid body with impulse J (N·s, a Vector3) at world point p. */
   impulse(rb, J, p) { this.thawRb(rb); rb.applyImpulseAtPoint({ x: J.x, y: J.y, z: J.z }, { x: p.x, y: p.y, z: p.z }, true); }
 
-  /** Calm physics froze b (calmFreeze): it moves again — and so do the frozen things touching it (what lay on it falls). */
+  /** Calm physics froze b (calmFreeze): it moves again — and so do the frozen things lying on it (they would hang in the air), not those beside it (a whole pile would start hopping again). */
   thaw(b) {
     if (!b || !calmFrozen(b.rb)) return;
     const todo = [b];
     calmThaw(b.rb);
     while (todo.length) {
-      const x = todo.pop(), tx = x.rb.translation();
+      const x = todo.pop(), bx = new THREE.Box3().setFromObject(x.obj), gap = 0.05 * (this.app.personScale || 1);
       for (const y of this.bodies) {
         if (y.gone || !calmFrozen(y.rb)) continue;
-        const ty = y.rb.translation();
-        if (Math.hypot(tx.x - ty.x, tx.y - ty.y, tx.z - ty.z) <= (x.size + y.size) / 2 + 0.05 * (this.app.personScale || 1)) { calmThaw(y.rb); todo.push(y); }
+        const by = new THREE.Box3().setFromObject(y.obj);
+        if (by.min.y < bx.min.y + 0.25 * (bx.max.y - bx.min.y)) continue; // (not above it)
+        if (by.min.y > bx.max.y + gap || by.max.x < bx.min.x - gap || by.min.x > bx.max.x + gap || by.max.z < bx.min.z - gap || by.min.z > bx.max.z + gap) continue; // (not touching it)
+        calmThaw(y.rb); todo.push(y);
       }
     }
   }
@@ -834,7 +836,7 @@ export class WalkPhysics {
       const want = { x: player.feet.x - f0.x, y: player.feet.y - f0.y, z: player.feet.z - f0.z };
       const held = this.held?.b?.rb;
       const shards = this.pieceSet;
-      this.cc.computeColliderMovement(col, want, R.QueryFilterFlags.EXCLUDE_FIXED, undefined, (c) => c.parent() !== held && !shards.has(c.parent()?.handle)); // (what you carry and shattered pieces don't block you)
+      this.cc.computeColliderMovement(col, want, undefined, undefined, (c) => { const p = c.parent(); return !!p && p !== held && !shards.has(p.handle) && (!p.isFixed() || calmFrozen(p)); }); // (not the model's own fixed copies — you walk on the model as before — but a frozen loose thing: you bump it and it moves again) // (what you carry and shattered pieces don't block you)
       const got = this.cc.computedMovement();
       player.feet.set(f0.x + got.x, f0.y + got.y, f0.z + got.z);
       if (want.y < 0 && got.y > want.y + 1e-4) { player.velocity.y = 0; player.onGround = true; player.groundTime = 0; } // standing on one
@@ -858,7 +860,7 @@ export class WalkPhysics {
       if (calmFrozenCount()) for (const b of this.bodies) {
         if (b.gone || calmFrozen(b.rb) || b.rb.isSleeping()) continue;
         const v = b.rb.linvel();
-        if (Math.hypot(v.x, v.y, v.z) < 1.5 * ps) continue;
+        if (Math.hypot(v.x, v.y, v.z) < 3 * ps) continue; // (really fast: a thing sliding by wakes nothing)
         const t = b.rb.translation();
         for (const y of this.bodies) {
           if (y.gone || !calmFrozen(y.rb)) continue;
