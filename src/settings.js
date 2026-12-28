@@ -41,6 +41,7 @@ export const DEFAULTS = {
   textLast: null,       // Text tool: the font, weight, size, alignment, spacing… last set — a new text starts with them (text3d.js)
   calmPhysics: true,    // walk mode: loose things may only gain so much speed / spin per physics step, softer contacts — no "exploding" scene when things come loose in tight spots (calmphys.js)
   pieceLife: 0.5,       // s: broken-off pieces (and Gun balls after their first hit) are removed this long after — shorter is lighter (walkphys.js pieceLife); 0.1–10
+  bodyPower: 1,         // ×: walk mode, your body hitting things — 0: walking / running into things knocks off and breaks nothing; the speed it knocks things off with × this, the hole running breaks × its square root (bodyhit.js); 0–20
   hitPower: 1,          // ×: landing / hit dents on Bendable things — depth × this, width × its square root (walkphys.js hitDent); 0.1–20
   gunKnocks: true,     // walk Gun (5): its balls knock ordinary things loose (Settings → Walk → Physics)
   grabReach: false,    // walk mode's Grab takes only things within reach (5 m × person size); off (default since v0.505): anything you point at

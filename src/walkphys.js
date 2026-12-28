@@ -16,7 +16,7 @@ import { settings } from './settings.js';
 import { objectForFace, firstHit, patchCollider } from './physics.js';
 import { runBusy } from './busy.js';
 import { behaviourOfMesh, hasSolid, isDetachable } from './behave.js';
-import { heldTouching, runBreak, runInto } from './bodyhit.js';
+import { bodyPower, heldTouching, runBreak, runInto } from './bodyhit.js';
 import { Impacts } from './impacts.js';
 import { Islands } from './islands.js';
 import { PieceBatches } from './piecebatch.js';
@@ -499,7 +499,7 @@ export class WalkPhysics {
    * is pushed the way you went, at your speed. Rays at knee, waist and chest height, a hand's width past you.
    */
   touches(player, want, dt, run = false) { // (run: Shift held while walking)
-    if (!want || dt <= 0) return;
+    if (!want || dt <= 0 || !bodyPower()) return; // (Body impact 0: your body knocks nothing off)
     // every 3rd frame, with the move of the 3 (cheaper; still within a hand's width at walking speed)
     const acc = (this.touchAcc ||= { x: 0, z: 0, dt: 0, n: 0 });
     acc.x += want.x; acc.z += want.z; acc.dt += dt;
@@ -516,7 +516,7 @@ export class WalkPhysics {
     for (const k of [0.25, 0.55, 0.85]) {
       rc.set(new THREE.Vector3(player.feet.x, player.feet.y + player.height * k, player.feet.z), dir);
       const hit = rc.intersectObjects(list, false)[0];
-      if (hit) { this.detachHit(hit.object, hit.point, dir.clone().multiplyScalar(Math.min(speed, (run ? 7 : 4) * s)), 0, run); return; } // (running: a hard hit — it comes apart a level)
+      if (hit) { this.detachHit(hit.object, hit.point, dir.clone().multiplyScalar(Math.min(speed, (run ? 7 : 4) * s) * bodyPower()), 0, run); return; } // (running: a hard hit — it comes apart a level)
     }
     if (run) runBreak(this, player, dir, speed); // running into a Breakable part: it shatters (bodyhit.js)
   }
