@@ -3385,10 +3385,12 @@ class App {
     if (target || this._viewHover) { tree.setHover(target); this._viewHover = !!target; }
   }
 
-  /** What Grab takes: the layer a click picks (a whole chair, not one leg); ⌘: the single part. A whole model
-   *  (its file) is too much — then the layer just inside it. */
+  /** What Grab takes: the layer a click picks (a whole chair, not one leg); a loose thing whole (what came off
+   *  together), never a part of it; ⌘: the single part. A whole model (its file) is too much — then the layer just inside it. */
   grabTarget(obj, deep) {
-    if (isDetachable(obj)) return this.walkPhys?.unit(obj) ?? obj; // Detachable: this part off the model — with its group when that is a part too (walkphys.js unit)
+    const own = this.walkPhys?.bodyOf(obj); // loose already: the whole loose thing — a car, or the subgroup that came off it — not a part of it
+    if (own) return deep && isDetachable(obj) ? obj : own.obj; // (⌘: that one part, pulled off)
+    if (deep && isDetachable(obj)) return obj; // ⌘: that Detachable part off the model (else, Detachable or not, the whole layer, below)
     let t = obj;
     if (!deep) {
       t = this.tree.pickTarget(obj);

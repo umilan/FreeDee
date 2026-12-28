@@ -582,7 +582,7 @@ export class WalkPhysics {
     this.held = null;
     const rb = h.b.rb;
     if (this.world) { if (h.joint) this.world.removeImpulseJoint(h.joint, true); if (h.hand) this.world.removeRigidBody(h.hand); }
-    rb.setAngularDamping(0.2); rb.setLinearDamping(0.05);
+    rb.setAngularDamping(calmOn() ? 0.8 : 0.2); rb.setLinearDamping(0.05); // (as loosen gives it)
     rb.wakeUp();
     const v = rb.linvel(), s = Math.hypot(v.x, v.y, v.z);
     if (s > THROW) rb.setLinvel({ x: v.x * THROW / s, y: v.y * THROW / s, z: v.z * THROW / s }, true);
