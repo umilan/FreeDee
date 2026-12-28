@@ -5506,9 +5506,10 @@ class App {
       });
     }
     const t0 = performance.now();
+    this.walkPhys.running = !!intent.sprint && !flying && !this.mode.noclip; // (running: breaks what you run into — bodyhit.js)
     this.walkPhys.step(dt, this.player, this.mode.noclip || (flying && intent.sprint)); // loose things (Grab): carried, fall, tip, get pushed
     this.perf.physics(performance.now() - t0);
-    if (!this.mode.noclip && !flying) this.walkPhys.touches(this.player, move, dt); // walking into a Detachable part knocks it off
+    if (!this.mode.noclip && !flying) this.walkPhys.touches(this.player, move, dt, !!intent.sprint); // walking into a Detachable part knocks it off; running (Shift) also shatters a Breakable one
     this.gun.update(dt); // the Gun's balls fly
     if (this._drop && this.player.onGround) this._drop = null; // landed on the floor below
     // fell out of the world?

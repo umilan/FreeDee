@@ -16,6 +16,7 @@ import { settings } from './settings.js';
 import { objectForFace, firstHit, patchCollider } from './physics.js';
 import { runBusy } from './busy.js';
 import { behaviourOfMesh, hasSolid, isDetachable } from './behave.js';
+import { heldTouching, runBreak, runInto } from './bodyhit.js';
 import { Impacts } from './impacts.js';
 import { Islands } from './islands.js';
 import { PieceBatches } from './piecebatch.js';
@@ -497,7 +498,7 @@ export class WalkPhysics {
    * You walked into a Detachable part that is in place (the move you wanted, this frame: want): it comes off and
    * is pushed the way you went, at your speed. Rays at knee, waist and chest height, a hand's width past you.
    */
-  touches(player, want, dt) {
+  touches(player, want, dt, run = false) { // (run: Shift held while walking)
     if (!want || dt <= 0) return;
     // every 3rd frame, with the move of the 3 (cheaper; still within a hand's width at walking speed)
     const acc = (this.touchAcc ||= { x: 0, z: 0, dt: 0, n: 0 });
@@ -508,15 +509,16 @@ export class WalkPhysics {
     const h = Math.hypot(want.x, want.z);
     if (h < 1e-5) return;
     const list = this.fixedDetachables();
-    if (!list.length) return;
     const s = this.app.personScale || 1, dir = new THREE.Vector3(want.x / h, 0, want.z / h), speed = Math.max(1, h / dt);
+    if (!list.length) { if (run) runBreak(this, player, dir, speed); return; }
     const rc = new THREE.Raycaster();
     rc.far = player.radius + 0.12 * s;
     for (const k of [0.25, 0.55, 0.85]) {
       rc.set(new THREE.Vector3(player.feet.x, player.feet.y + player.height * k, player.feet.z), dir);
       const hit = rc.intersectObjects(list, false)[0];
-      if (hit) { this.detachHit(hit.object, hit.point, dir.clone().multiplyScalar(Math.min(speed, 4 * s))); return; }
+      if (hit) { this.detachHit(hit.object, hit.point, dir.clone().multiplyScalar(Math.min(speed, (run ? 7 : 4) * s)), 0, run); return; } // (running: a hard hit — it comes apart a level)
     }
+    if (run) runBreak(this, player, dir, speed); // running into a Breakable part: it shatters (bodyhit.js)
   }
 
   /** Shattered faces (impacts.js pieces) become loose pieces flying off with velocity v (m/s). */
@@ -952,8 +954,15 @@ export class WalkPhysics {
       const v = rb.linvel(), vb = v.x * ux + v.z * uz, mb = rb.mass();
       const j = Math.min(GRIP * mp * G * dt, Math.max(0, vp - vb) * mb);
       if (j > 0) rb.applyImpulseAtPoint({ x: ux * j, y: 0, z: uz * j }, pt, true);
+      if (this.running && vp >= 1 && this.held?.b?.rb !== rb) runInto(this, this.bodies.find((x) => x.rb === rb && !x.gone), { x: ux, z: uz }, vp); // running into it: its Breakable parts shatter (bodyhit.js)
     }
   }
+
+  /** Is mesh m Breakable (bodyhit.js)? */
+  breakableMesh(m) { return behaviourOfMesh(m) === 'breakable'; }
+
+  /** (bodyhit.js) */
+  get BREAK_AT() { return BREAK_AT; }
 
   /**
    * A Bendable thing that stopped hard (fell, was thrown, hit a wall): it bends where it hit — its surface on the
@@ -963,9 +972,11 @@ export class WalkPhysics {
     if (b.gone) return;
     const v = b.rb.linvel(), was = b.vel;
     b.vel = { x: v.x, y: v.y, z: v.z };
-    if (!was || this.held?.b === b) return;
+    if (!was) return;
+    const held = this.held?.b === b; // what you carry hits as well — when it really touches something (swinging through the air is no hit: bodyhit.js)
+    if (held && !heldTouching(this, b)) return;
     const dv = Math.hypot(v.x - was.x, v.y - was.y, v.z - was.z), sp = Math.hypot(was.x, was.y, was.z);
-    const fresh = performance.now() - (b.born || 0) < DETACH_GRACE * 1000;
+    const fresh = held || performance.now() - (b.born || 0) < DETACH_GRACE * 1000; // (in your hand: it doesn't come apart a level)
     if (!fresh && dv >= DETACH_AT && sp >= DETACH_AT && this.breakablesOff(b)) b.bendable = null; // (its Breakable parts fly off first; they break at their own next hit)
     if (b.gone) return;
     if (!b.bendable) {
@@ -973,7 +984,7 @@ export class WalkPhysics {
       b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && !(b.detached && [...b.detached].some((x) => isInside(m, x)))) { const k = behaviourOfMesh(m); if (k === 'bendable') b.bendable.push(m); if (k === 'breakable') b.breakable.push(m); } });
     }
     if (b.breakable.length && dv >= BREAK_AT && sp >= BREAK_AT) this.breakOnLanding(b, was, dv);
-    if (!calmOn() || (b.gen || 0) < CHAIN) { // (Calm physics: knocked loose by something knocked loose — it knocks nothing more off others)
+    if (held || !calmOn() || (b.gen || 0) < CHAIN) { // (Calm physics: knocked loose by something knocked loose — it knocks nothing more off others)
       if (dv >= HIT_DETACH_AT && sp >= HIT_DETACH_AT) this.hitDetachables(b, was, dv); // what it fell on / ran into
       if (dv >= HIT_BEND_AT && sp >= HIT_BEND_AT) this.hitBendables(b, was, dv);
       if (dv >= HIT_BREAK_AT && sp >= HIT_BREAK_AT) this.hitBreakables(b, was, dv);
