@@ -2,7 +2,7 @@
 // keep firing. A ball flies (with gravity), bounces off what it hits and rolls to a stop, and what it hits answers
 // by its material's behaviour (behave.js):
 // - Breakable: the faces around the hit come off as loose pieces (impacts.js shatter, falling in walkphys.js);
-// - Bendable: dented there;
+// - Bendable: dented there (Settings → Walk → Physics → Gun makes holes in Bendable things: a hole in the middle, dented round it);
 // - Solid: nothing (the ball just bounces off);
 // - Detachable: knocked off whatever it is part of (loose or not), whatever its size;
 // - none: knocked loose and pushed (things smaller than a few metres you don't stand on), like Grab's loose things.
@@ -22,6 +22,8 @@ const BOUNCE = 0.35;      // the share of its speed a ball keeps bouncing off (a
 const FLY_MAX = 3;        // s: a ball that hits nothing (into the sky) goes after this
 // (a ball that hit something goes pieceLife() s later (Settings → Walk), shrinking at the end — as shattered pieces do)
 const MAX_BALLS = 80;
+const THROUGH = 0.25;    // m (× person size): how thick a Bendable thing the ball goes right through (a hole on its far side too)
+const HOLE_R = 0.08;      // m (× person size): a hole in a Bendable thing (gunHoles), its edge dented
 const SHATTER_R = 0.18;   // m (× person size): the faces this close to the hit come off
 const DENT_R = 0.16;      // m (× person size): how wide a dent is
 const DENT_DEPTH = 0.05;  // m (× person size) at full speed
@@ -187,6 +189,13 @@ export class WalkGun {
       if (!det) return;
     }
     if (beh === 'bendable') {
+      if (settings.gunHoles && hit.faceIndex >= 0 && (await phys.ready())) { // a hole first (its faces fly off as pieces), then the dent round it
+        const pieces = phys.impacts.shatter(m, hit.faceIndex, hit.point, HOLE_R * s * wide);
+        // right through: the far side of a thin thing (a panel's back, a pipe's other wall within reach) gets its hole too
+        const dir = v.clone().normalize(), back = new THREE.Raycaster(hit.point.clone().addScaledVector(dir, 1e-3), dir, 0, THROUGH * s * wide).intersectObject(m, false)[0];
+        if (back && back.faceIndex >= 0) pieces.push(...phys.impacts.shatter(m, back.faceIndex, back.point, HOLE_R * s * wide));
+        if (pieces.length) { phys.addPieces(pieces, v.clone().multiplyScalar(wide * 0.6), app.viewer.scene); if (!loose) phys.floorChanged(m); }
+      }
       const k = Math.min(1, v.length() / SPEED);
       phys.impacts.dent(m, hit.point, v.clone().normalize(), Math.min(DENT_DEPTH * s * k * P, DENT_R * s * wide * 0.9), DENT_R * s * wide);
       if (!det) { if (loose) phys.impulse(loose.b.rb, J, hit.point); return; }
