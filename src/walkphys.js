@@ -51,6 +51,7 @@ const UNIT_GROW = 2.5;        // a Detachable part takes its group along when th
 const HIT_DENT_MIN = 0.07, HIT_DENT_MAX = 0.4, HIT_R_MIN = 0.22, HIT_R_MAX = 1.2; // m (× person size): a thing's dent — always more than a Gun ball's (0.05 deep, 0.16 wide)
 const HIT_DETACH_AT = 1.5;    // m/s: a loose thing that stops faster than this knocks off the Detachable parts it hit
 const CHAIN = 2;              // Calm physics: things this many knocks away from you (a part knocked off by a part you knocked off) hit nothing more loose
+const DETACH_GRACE = 0.3;     // s: a part just come off loses nothing more yet (pushed out of what its parent hit, it jolts — not a hit)
 const DETACH_AT = 3;         // m/s: Detachable parts come off a thing that stops faster than this
 const BREAK_AT = 3;          // m/s: a Breakable thing that stops faster than this shatters where it hit (all of it from 3 × this: a fall of ~4 m)
 const _ray = new THREE.Ray(), _m = new THREE.Matrix4(), _t = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _one = new THREE.Vector3(1, 1, 1), _sc = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
@@ -324,6 +325,29 @@ export class WalkPhysics {
     const under = this.underPlayer();
     if (under && (under === g || isInside(under, g))) return m;
     return g;
+  }
+
+  /**
+   * At a hard hit, every Breakable mesh in loose thing b — however deep in its tree — comes off as a thing of its own
+   * (glass, lamps: they don't wait for their level); each one inside another comes off that one. How many came off.
+   */
+  breakablesOff(b) {
+    const off = (x, o) => o.detached && [...o.detached].some((d) => isInside(x, d));
+    const list = [];
+    b.obj.traverse((m) => { if (m !== b.obj && m.isMesh && !m.userData.lookPart && behaviourOfMesh(m) === 'breakable' && !off(m, b)) list.push(m); });
+    const jit = () => (Math.random() - 0.5) * 2;
+    let n = 0;
+    for (const m of list) { // (outer ones first: traverse order)
+      let owner = null; // the loose thing that holds it now: its nearest ancestor that is one
+      for (let o = m.parent; o && !owner; o = o.parent) owner = this.bodies.find((x) => x.obj === o && !x.gone) || null;
+      if (!owner || off(m, owner)) continue;
+      const nb = this.detach(m, owner);
+      if (nb === owner) continue;
+      nb.rb.applyImpulse({ x: jit() * nb.mass, y: Math.abs(jit()) * nb.mass, z: jit() * nb.mass }, true); // (they jump off a little)
+      nb.vel = null; // (its own next hit breaks it, not this one)
+      n++;
+    }
+    return n;
   }
 
   /**
@@ -819,6 +843,9 @@ export class WalkPhysics {
     b.vel = { x: v.x, y: v.y, z: v.z };
     if (!was || this.held?.b === b) return;
     const dv = Math.hypot(v.x - was.x, v.y - was.y, v.z - was.z), sp = Math.hypot(was.x, was.y, was.z);
+    const fresh = performance.now() - (b.born || 0) < DETACH_GRACE * 1000;
+    if (!fresh && dv >= DETACH_AT && sp >= DETACH_AT && this.breakablesOff(b)) b.bendable = null; // (its Breakable parts fly off first; they break at their own next hit)
+    if (b.gone) return;
     if (!b.bendable) {
       b.bendable = []; b.breakable = [];
       b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && !(b.detached && [...b.detached].some((x) => isInside(m, x)))) { const k = behaviourOfMesh(m); if (k === 'bendable') b.bendable.push(m); if (k === 'breakable') b.breakable.push(m); } });
@@ -829,13 +856,14 @@ export class WalkPhysics {
       if (dv >= HIT_BEND_AT && sp >= HIT_BEND_AT) this.hitBendables(b, was, dv);
       if (dv >= HIT_BREAK_AT && sp >= HIT_BREAK_AT) this.hitBreakables(b, was, dv);
     }
-    if (dv >= DETACH_AT && sp >= DETACH_AT) { // a hard hit: the next level of its tree comes off (each part with what is under it)
+    if (!fresh && dv >= DETACH_AT && sp >= DETACH_AT) { // a hard hit: the next level of its tree comes off (each part with what is under it)
       const parts = this.nextLevel(b);
       for (const m of parts) {
         if (b.gone) break;
         const nb = this.detach(m, b);
         const jit = () => (Math.random() - 0.5) * 2;
         nb.rb.applyImpulse({ x: jit() * nb.mass, y: Math.abs(jit()) * nb.mass, z: jit() * nb.mass }, true); // (they jump off a little)
+        nb.vel = null; // (one level per hit: this hit doesn't count for it again)
       }
       if (parts.length) { b.bendable = null; return; } // (what is left of it: looked at again next time)
     }
