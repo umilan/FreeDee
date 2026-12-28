@@ -396,6 +396,7 @@ export class Session {
     }
     if (!ok) return false;
     app.applyProjectTree?.(state.project); // groups of models (⌘G on models) and the order of the top level
+    app.docName?.restore(state); // the file's name in the header
     if (state.view) app.applyView(state.view);
     // the app always opens with the Select tool; a saved walk/fly view keeps its camera position
     app.enterSelectMode(!state.view);

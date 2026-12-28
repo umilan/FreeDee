@@ -130,6 +130,7 @@ import { geomState, setGeomState } from './geomstate.js';
 import { buildDemoHouse } from './demo.js';
 import { icon } from './icons.js';
 import { VERSION } from './version.js';
+import { DocName } from './docname.js';
 import { settings, setSetting, onSettingChange, resetSettings, isTouch, DEFAULTS } from './settings.js';
 
 const $ = (s) => document.querySelector(s);
@@ -282,6 +283,7 @@ class App {
     this.aligner = new Aligner(this);
     this.session = new Session(this);
     this.projects = new Projects(this); // every drop / open / New file: a new project, the open one put aside
+    this.docName = new DocName(this); // the file's name in the header, in place of FreeDee (docname.js)
     this.meshSave = new MeshSave(this); // mesh edits kept with the session
     setSvgChooser((name) => { this.input.exitLock?.(); return askSvg(name); }, () => !!this.session?.restoring); // opening an .svg: Shapes or Decal (a reload: as it came in)
     this.walkPhys = new WalkPhysics(this); // walk mode's Grab: carry things, loose things fall and get pushed (back in place after the walk)
@@ -2964,6 +2966,7 @@ class App {
   async newProject() {
     const had = this.models.entries.length;
     const kept = await this.projects.startNew();
+    this.docName.set(null); // (a new project: no name until a file is opened or saved)
     if (had) this.toast(kept ? 'New project — the previous one is in ☰ → Recent projects' : 'New project (turn on Autosave to keep the previous one)', '', 2600);
     this.tree.render(); this.renderDesign(); this.updateHud(); this.renderFileBar();
   }
@@ -2982,6 +2985,7 @@ class App {
       await this.loadFiles(groups[i].files, { replace: mode === 'replace' && i === 0, keep: mode === 'add' || i > 0 });
       if (this._loadCancelled) break;
     }
+    if (mode === 'replace' || !this.docName.get()) { const n = this.docName.fromFiles(); if (n) this.docName.set(n); } // the opened file's name in the header
     if (groups.length > 1) this.toast(`${groups.length} files opened`, '', 2000);
   }
 
@@ -3980,6 +3984,7 @@ class App {
       const { job, done } = whole ? saveScene(es, plan, target, (f, t) => show(f, t ? `${t}` : null)) : saveEntry(e, plan, target, (f, t) => show(f, t ? `${t}` : null));
       $('#loading-cancel').onclick = () => { job.cancel = true; $('#loading-text').textContent = 'Cancelling…'; };
       const { bytes } = await done;
+      this.docName.set(name); // the name saved under, in the header
       const mb = bytes / 1048576;
       const more = es.length > 1 && !whole ? ` · only ${e.name} — choose Whole scene to save all ${es.length} models` : '';
       this.toast(`Saved ${name} (${mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} kB`})${plan.note ? ` — ${plan.note}` : ''}${this.tree.isolated ? ' · only the isolated part was visible' : ''}${target ? '' : ' · downloaded (this browser has no Save dialog)'}${more}`, '', plan.note || more ? 5000 : 2500);
