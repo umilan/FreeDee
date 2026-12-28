@@ -1061,27 +1061,34 @@ export class WalkPhysics {
   }
 
   /** Leaving walk mode (or another scene): everything back where it was, the walking collision with it again. */
-  reset() {
+  reset() { // (each step on its own: one that fails must not keep you in walk mode — main.js setOrbit — nor stop the rest; the first error is thrown at the end)
+    let err = null;
+    const safe = (fn) => { try { fn(); } catch (e) { err ||= e; console.error('Walk physics reset:', e); } };
     this.detList = null; this.bendList = null; this.breakList = null;
-    this.app.gun?.reset();
-    const dented = this.impacts.restore(); // shattered and dented meshes back as they were
-    if (this.islands.restore() || dented) this.app.scheduleColliderRebuild?.(); // (Detachable meshes whole again)
-    for (const pc of [...this.pieces]) this.dropPiece(pc);
-    this.pieceDraw?.clear(); this.pieceDraw = null;
-    this.pieceGroup?.removeFromParent();
-    if (!this.bodies.length && !this.world) return;
+    safe(() => this.app.gun?.reset());
+    let dented = false, split = false;
+    safe(() => { dented = this.impacts.restore(); }); // shattered and dented meshes back as they were
+    safe(() => { split = this.islands.restore(); });
+    if (split || dented) safe(() => this.app.scheduleColliderRebuild?.()); // (Detachable meshes whole again)
+    for (const pc of [...this.pieces]) safe(() => this.dropPiece(pc));
+    this.pieces = [];
+    safe(() => { this.pieceDraw?.clear(); this.pieceGroup?.removeFromParent(); });
+    this.pieceDraw = null;
+    if (!this.bodies.length && !this.world) { if (err) throw err; return; }
     const n = this.bodies.length;
-    for (const b of this.bodies) {
+    for (const b of this.bodies) safe(() => {
       const [p, q, s] = b.start;
       b.obj.position.copy(p); b.obj.quaternion.copy(q); b.obj.scale.copy(s);
       b.obj.matrixAutoUpdate = true; b.obj.updateMatrix(); b.obj.updateMatrixWorld(true); // (sync had set its matrix itself)
-    }
-    this.skip.clear(); this.held = null; this.density = 0;
-    clearTimeout(this.floorTimer); this.floorTimer = this.floorSince = null; this.floorMeshes?.clear();
+    });
+    this.skip.clear(); this.held = null; this.density = 0; this.batch = false; this.knocking?.clear();
+    clearTimeout(this.floorTimer); this.floorTimer = this.floorSince = null; safe(() => this.floorMeshes?.clear());
     this.bodies = [];
-    this.world?.free();
-    calmForget(); this.evq?.free?.(); this.evq = null;
+    safe(() => this.world?.free());
+    safe(() => { calmForget(); this.evq?.free?.(); });
+    this.evq = null;
     this.world = null; this.cc = null; this.capsule = null; this.fixed = []; this.region = null; this.staticKey = null;
+    if (err) throw err;
     if (n) {
       this.app.toast(`${n === 1 ? 'The loose thing is' : `${n} loose things are`} back in place`, '', 1400);
     }

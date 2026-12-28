@@ -1001,6 +1001,7 @@ class App {
   setMode(m) {
     if (m !== 'orbit' && this.mode.orbit) { this.walkNoTool = false; this.walkGrab = true; this.walkGun = false; } // a walk starts with Grab (4)
     this._drop = null;
+    if (m === 'orbit' && !this.mode.orbit) { this.setOrbit(true, false); return; } // (back to the 3D view: whatever the scene holds)
     if (!this.models.entries.length) return;
     if (m !== 'orbit' && this.meshEdit) this.exitMeshEdit(); // walking / flying ends mesh editing
     // leaving walk/fly for the 3D view keeps the camera where it is (Home / A frame the model)
@@ -4246,13 +4247,13 @@ class App {
   }
 
   setOrbit(on, frame = true) {
-    if (on) this.walkPhys?.reset(); // leaving walk mode: loose things back in place
+    if (on) { try { this.walkPhys?.reset(); } catch (e) { this.toast(`Back in the 3D view — putting things back failed in part: ${e?.message || e}`, 'warn', 6000); } } // leaving walk mode: loose things back in place (a failure must not keep you walking)
     if (!on) { this.viewer.setOrtho(false); this.orthoDir = this.orthoNext = null; } // walking: always perspective
     const cam = this.viewer.camera;
     const was = this.mode.orbit;
     this.mode.orbit = on;
     if (was && !on) { this.enterWalkUI(); if (this.walkPhys?.islands.splitAll()) this.rebuildCollider(false); } // Detachable meshes in pieces (islands.js)
-    if (!was && on) this.leaveWalkUI();
+    if (!was && on) { try { this.leaveWalkUI(); } catch (e) { console.error('Leaving walk mode:', e); } }
     this.orbit.enabled = on;
     this.input.orbitView = on;
     if (!on) this.setSpacePan(false);
@@ -4578,7 +4579,7 @@ class App {
     const inp = this.input;
     inp.addEventListener('action', (e) => {
       const a = e.detail;
-      if (!this.models.entries.length && !['help', 'escape', 'settings', 'tree', 'props', 'togglePanels'].includes(a)) return;
+      if (!this.models.entries.length && !['help', 'escape', 'settings', 'tree', 'props', 'togglePanels'].includes(a) && !(!this.mode.orbit && ['walkKey', 'modeOrbit', 'toggleOrbit'].includes(a))) return; // (out of walk mode: always)
       switch (a) {
         case 'jump': this._jump = true; break;
         case 'toggleNoclip':
