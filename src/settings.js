@@ -42,6 +42,7 @@ export const DEFAULTS = {
   calmPhysics: true,    // walk mode: loose things may only gain so much speed / spin per physics step, softer contacts — no "exploding" scene when things come loose in tight spots (calmphys.js)
   pieceLife: 0.5,       // s: broken-off pieces (and Gun balls after their first hit) are removed this long after — shorter is lighter (walkphys.js pieceLife); 0.1–10
   bodyPower: 1,         // ×: walk mode, your body hitting things — 0: walking / running into things knocks off and breaks nothing; the speed it knocks things off with × this, the hole running breaks × its square root (bodyhit.js); 0–20
+  bodyBreaks: true,     // walk mode: your body may break things — running (Shift) shatters Breakable parts and knocks Detachable ones off hard (a level comes apart); off: it only moves things (knocks Detachable parts loose, pushes loose things) (bodyhit.js)
   hitPower: 1,          // ×: landing / hit dents on Bendable things — depth × this, width × its square root (walkphys.js hitDent); 0.1–20
   gunKnocks: true,     // walk Gun (5): its balls knock ordinary things loose (Settings → Walk → Physics)
   grabReach: false,    // walk mode's Grab takes only things within reach (5 m × person size); off (default since v0.505): anything you point at

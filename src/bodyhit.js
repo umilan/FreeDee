@@ -10,6 +10,9 @@ import { settings } from './settings.js';
 /** Settings → Walk → Physics → Body impact (×, 0: your body knocks off and breaks nothing). */
 export function bodyPower() { return THREE.MathUtils.clamp(settings.bodyPower ?? 1, 0, 20); }
 
+/** Settings → Walk → Physics → Body breaks things (off: your body only moves things). */
+export function bodyBreaks() { return settings.bodyBreaks !== false; }
+
 /** Is the carried loose thing b touching anything but your hand (the model's floor copy, another loose thing)? */
 export function heldTouching(ph, b) {
   const w = ph.world, hand = ph.held?.hand;
@@ -31,7 +34,7 @@ export function heldTouching(ph, b) {
  */
 export function runBreak(ph, player, dir, speed) {
   const P = bodyPower();
-  if (!P) return false;
+  if (!P || !bodyBreaks()) return false;
   const list = ph.breakables().filter((m) => !isDetachable(m) && !ph.bodies.some((x) => !x.gone && isInside(m, x.obj))); // (Detachable: comes off first — touches; loose: runInto)
   if (!list.length) return false;
   if (!ph.world) { ph.ready(); if (!ph.world) return false; } // (its pieces fly in the physics world: loaded first — while it loads you still run into it)
@@ -48,7 +51,7 @@ export function runBreak(ph, player, dir, speed) {
 /** Running into loose thing b (from your move: dir, speed): its Breakable parts shatter where you hit it. */
 export function runInto(ph, b, dir, speed) {
   const P = bodyPower();
-  if (!b || b.gone || !P) return;
+  if (!b || b.gone || !P || !bodyBreaks()) return;
   if (!b.breakable) { // (as landing lists them)
     b.breakable = [];
     b.obj.traverse((m) => { if (m.isMesh && !m.userData.lookPart && !(b.detached && [...b.detached].some((x) => isInside(m, x))) && ph.breakableMesh(m)) b.breakable.push(m); });
