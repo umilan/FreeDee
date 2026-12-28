@@ -41,9 +41,9 @@ export function initEditLook(app) {
     if (!self) render();
   });
   render();
-  // shown with the Material pane while a mesh is edited
+  // shown while a mesh is edited: tablets — with the rail's Material pane; desktop — under the Editing mesh panel
   app.viewer.onUpdate?.(() => {
-    const on = !!app.meshEdit && document.getElementById('tab-design')?.classList.contains('pane-material');
+    const on = !!app.meshEdit && (app.rail?.on ? document.getElementById('tab-design')?.classList.contains('pane-material') : app.tree?.selection?.length <= 1);
     if (box.hidden === on) box.hidden = !on;
   });
 }

@@ -80,8 +80,8 @@ export const DEFAULTS = {
   shiftSmart: true,      // Smart Shift: a gizmo move's Shift step follows the zoom (5 mm close up … 1 m a room … 10 m a floor plan)
   // behind walls (show / faint / hide): dimension lines, the selection outline, other markers
   behindMeasure: 'hide', behindOutline: 'faint', behindMarkers: 'show',
-  outlineWidth: 4,       // px: the selection / hover outline
-  outlineStripes: true,
+  outlineWidth: 2,       // px: the selection / hover outline
+  outlineStripes: false,
   outlineSelColor: '#ffcc33', // the selection's outline
   outlineHovColor: '#4da3ff', // the hovered object's outline
   hoverFill: 25,
@@ -217,6 +217,7 @@ function load() {
     if (!raw.railLeftOnce) { raw.railSide = 'left'; raw.railLeftOnce = true; } // v0.399: the rail back on the left (v0.398 had it right)
     if (!raw.panelDimOff) { raw.panelDim = false; raw.panelDimOff = true; } // v0.386: panel dimming off by default (once)
     if (!raw.gizmoBig) { if (raw.gizmoSize == null || raw.gizmoSize === 100) raw.gizmoSize = 165; raw.gizmoBig = true; } // v0.446: the gizmo two thirds bigger (once; a size the user chose stays)
+    if (!raw.outlineThinOnce) { if (raw.outlineWidth == null || raw.outlineWidth === 4) raw.outlineWidth = 2; if (raw.outlineStripes !== false) raw.outlineStripes = false; raw.outlineThinOnce = true; } // v0.560: the selection outline thin and solid (once; thin parts stay readable)
     if (!raw.grabFarOnce) { raw.grabReach = false; raw.grabFarOnce = true; } // v0.505: Grab reaches anything you point at by default (once)
     return { ...DEFAULTS, ...raw };
   } catch {
