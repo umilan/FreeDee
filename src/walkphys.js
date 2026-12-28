@@ -19,7 +19,7 @@ import { behaviourOfMesh, hasSolid, isDetachable } from './behave.js';
 import { Impacts } from './impacts.js';
 import { Islands } from './islands.js';
 import { PieceBatches } from './piecebatch.js';
-import { calmOn, calmWorld, calmBefore, calmAfter, calmSettle, calmTangles, calmHooks, calmForget } from './calmphys.js';
+import { calmOn, calmWorld, calmBefore, calmAfter, calmSettle, calmTangles, calmHooks, calmForget, calmFreeze, calmThaw, calmFrozen, calmFrozenCount } from './calmphys.js';
 import { piecesAtOnce, piecesTouch, piecesCcd, stepHz, solverPasses, touchEvery, hullPoints } from './physquality.js';
 
 const G = 9.81;              // m/s²
@@ -128,13 +128,32 @@ export class WalkPhysics {
   }
 
   /** Push a rigid body with impulse J (N·s, a Vector3) at world point p. */
-  impulse(rb, J, p) { rb.applyImpulseAtPoint({ x: J.x, y: J.y, z: J.z }, { x: p.x, y: p.y, z: p.z }, true); }
+  impulse(rb, J, p) { this.thawRb(rb); rb.applyImpulseAtPoint({ x: J.x, y: J.y, z: J.z }, { x: p.x, y: p.y, z: p.z }, true); }
+
+  /** Calm physics froze b (calmFreeze): it moves again — and so do the frozen things touching it (what lay on it falls). */
+  thaw(b) {
+    if (!b || !calmFrozen(b.rb)) return;
+    const todo = [b];
+    calmThaw(b.rb);
+    while (todo.length) {
+      const x = todo.pop(), tx = x.rb.translation();
+      for (const y of this.bodies) {
+        if (y.gone || !calmFrozen(y.rb)) continue;
+        const ty = y.rb.translation();
+        if (Math.hypot(tx.x - ty.x, tx.y - ty.y, tx.z - ty.z) <= (x.size + y.size) / 2 + 0.05 * (this.app.personScale || 1)) { calmThaw(y.rb); todo.push(y); }
+      }
+    }
+  }
+
+  /** thaw, by rigid body. */
+  thawRb(rb) { if (calmFrozen(rb)) this.thaw(this.bodies.find((x) => x.rb === rb)); }
 
   /**
    * A Detachable part m comes off loose thing b: a body of its own (moving as b moved at that point), and b's shape
    * without it. Returns m's body.
    */
   detach(m, b) {
+    this.thaw(b); // (a part comes off it: it moves again)
     if (m === b.obj) return b;
     const own = this.bodies.find((x) => x.obj === m);
     if (own) return own;
@@ -549,6 +568,7 @@ export class WalkPhysics {
     if (settings.grabReach !== false && hit.distance > reach) { app.toast(`Too far to reach — come closer (${reach.toFixed(reach < 10 ? 1 : 0)} m), or turn off Grab only within reach in walk Settings`, '', 2000); return; }
     const pending = (this.held = { b: null, id, pos, dist: hit.distance, point: hit.point.clone(), up: false });
     let b = this.bodyOf(obj);
+    this.thaw(b);
     if (b && b.obj !== obj && isDetachable(obj)) b = this.detach(obj, b); // (obj: already its unit — main.js grabTarget) // a Detachable part of a loose thing: pulled off it
     if (!b && hasSolid(obj)) { this.held = null; app.toast(`${obj.name || 'It'} is Solid — it stays where it is (Material → Behaviour)`, '', 1800); return; }
     if (!b) {
@@ -739,9 +759,11 @@ export class WalkPhysics {
     const near = this.wakeAt || [], s = app.personScale || 1;
     this.keepAsleep = [];
     for (const b of this.bodies) {
-      if (b.rb.isSleeping() === false) continue;
+      const frozen = calmFrozen(b.rb);
+      if (!frozen && b.rb.isSleeping() === false) continue;
       const t = b.rb.translation(), r = b.size * 0.75 + 0.3 * s;
-      if (all || near.some((bx) => bx.distanceToPoint(_p.set(t.x, t.y, t.z)) <= r)) b.rb.wakeUp(); // (what rested on what broke away falls now)
+      if (all || near.some((bx) => bx.distanceToPoint(_p.set(t.x, t.y, t.z)) <= r)) { if (frozen) this.thaw(b); else b.rb.wakeUp(); } // (what rested on what broke away falls now)
+      else if (frozen) continue;
       else this.keepAsleep.push(b.rb); // (Rapier wakes it at the next step, meeting the new copy: put back to sleep then)
     }
     this.wakeAt = null;
@@ -832,6 +854,20 @@ export class WalkPhysics {
     }
     if (calm) calmTangles(w, this.bodies, dt, ps); // (deep in each other: let go of each other)
     if (calm) calmSettle(this.bodies.map((b) => [b.rb]), dt, this.held?.b?.rb, ps); // (rocking for ever: to sleep)
+    if (calm) { // jittering on the spot for ever: frozen; a fast thing coming near thaws what it reaches
+      if (calmFrozenCount()) for (const b of this.bodies) {
+        if (b.gone || calmFrozen(b.rb) || b.rb.isSleeping()) continue;
+        const v = b.rb.linvel();
+        if (Math.hypot(v.x, v.y, v.z) < 1.5 * ps) continue;
+        const t = b.rb.translation();
+        for (const y of this.bodies) {
+          if (y.gone || !calmFrozen(y.rb)) continue;
+          const ty = y.rb.translation();
+          if (Math.hypot(t.x - ty.x, t.y - ty.y, t.z - ty.z) <= (b.size + y.size) / 2 + 0.1 * ps) this.thaw(y);
+        }
+      }
+      calmFreeze(this.bodies.filter((b) => !b.gone).map((b) => [b.rb, b.size]), dt, this.held?.b?.rb, ps);
+    } else if (calmFrozenCount()) for (const b of this.bodies) this.thaw(b); // (Calm physics turned off: as it was)
     this.crush(dt); // heavy things on Breakable ones
     const gy = this.app.physGroundY?.() ?? this.app.groundY;
     for (const b of this.bodies) {
@@ -877,6 +913,7 @@ export class WalkPhysics {
     const mp = this.playerMass(), seen = new Set();
     for (let i = 0, n = this.cc.numComputedCollisions(); i < n; i++) {
       const c = this.cc.computedCollision(i), rb = c?.collider?.parent();
+      if (rb && calmFrozen(rb) && c.normal2.y >= -0.6) this.thawRb(rb); // (you walk into it, not stand on it: it moves again)
       if (!rb || !rb.isDynamic() || seen.has(rb.handle) || this.pieceSet.has(rb.handle)) continue;
       seen.add(rb.handle);
       const nx = c.normal2.x, ny = c.normal2.y, nz = c.normal2.z, pt = c.witness2; // (from you into the thing; on its surface)

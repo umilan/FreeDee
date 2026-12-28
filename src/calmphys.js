@@ -138,7 +138,51 @@ export function calmTangles(world, bodies, dt, s = 1) {
 }
 
 /** A new world (or none): forget the tangles (body handles are reused). */
-export function calmForget() { OVER.clear(); TANGLED.clear(); HOOKED.clear(); scanN = 0; scanDt = 0; }
+export function calmForget() { OVER.clear(); TANGLED.clear(); HOOKED.clear(); scanN = 0; scanDt = 0; FROZEN.clear(); }
 
 /** (For tests) how many pairs are let go of now. */
 export function calmTangleCount() { return TANGLED.size; }
+
+const FROZEN = new Set(); // rigid bodies Calm physics froze (made Fixed): they can't be shaken
+const WATCH = new WeakMap(); // rigid body → { t, p, q }: where it was at the start of its watch
+const FREEZE_T = 1.5, FREEZE_D = 0.08, FREEZE_A = 0.35; // s; m (× person size, + 5 % of its size); rad
+
+/** Is this rigid body frozen by Calm physics? */
+export function calmFrozen(rb) { return FROZEN.has(rb); }
+
+/** How many are frozen. */
+export function calmFrozenCount() { return FROZEN.size; }
+
+/** Frozen rigid body rb moves again (at rest, awake). Whether it was frozen. */
+export function calmThaw(rb) {
+  if (!FROZEN.delete(rb)) return false;
+  WATCH.delete(rb);
+  if (rb.isValid?.() === false) return true;
+  rb.setBodyType(0, true); // (RigidBodyType.Dynamic)
+  rb.setLinvel({ x: 0, y: 0, z: 0 }, true); rb.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  rb.wakeUp();
+  return true;
+}
+
+/**
+ * After the frame's steps: a loose thing that has got nowhere for FREEZE_T s — however it jitters on the spot, a
+ * pile's parts kept each other hopping, waking each other out of sleep — is frozen where it is (Fixed): nothing
+ * shakes it then. walkphys thaws it when something meant happens to it (you, the Gun, a fast thing near, a part
+ * coming off, the floor under it). items: [rigid body, size]; skip: the one you hold.
+ */
+export function calmFreeze(items, dt, skip, s = 1) {
+  for (const [rb, size] of items) {
+    if (!rb || rb === skip || FROZEN.has(rb) || !rb.isDynamic()) continue;
+    if (rb.isSleeping()) { WATCH.delete(rb); continue; } // (asleep already: as still as it gets)
+    const t = rb.translation(), q = rb.rotation(), w = WATCH.get(rb);
+    if (!w) { WATCH.set(rb, { t: 0, p: [t.x, t.y, t.z], q: [q.x, q.y, q.z, q.w] }); continue; }
+    if ((w.t += dt) < FREEZE_T) continue;
+    const d = Math.hypot(t.x - w.p[0], t.y - w.p[1], t.z - w.p[2]);
+    const ang = 2 * Math.acos(Math.min(1, Math.abs(q.x * w.q[0] + q.y * w.q[1] + q.z * w.q[2] + q.w * w.q[3])));
+    if (d < FREEZE_D * s + 0.05 * size && ang < FREEZE_A) {
+      rb.setLinvel({ x: 0, y: 0, z: 0 }, false); rb.setAngvel({ x: 0, y: 0, z: 0 }, false);
+      rb.setBodyType(1, false); // (RigidBodyType.Fixed)
+      FROZEN.add(rb); WATCH.delete(rb);
+    } else WATCH.set(rb, { t: 0, p: [t.x, t.y, t.z], q: [q.x, q.y, q.z, q.w] });
+  }
+}
