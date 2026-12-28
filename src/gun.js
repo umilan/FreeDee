@@ -9,13 +9,16 @@
 // Loose things and pieces get pushed by the ball. Balls fade away after a while; leaving walk mode clears them and
 // puts everything back (walkphys.js reset). Nothing of it is saved or in the undo history.
 import * as THREE from 'three';
-import { settings } from './settings.js';
+import { settings, setSetting } from './settings.js';
 import { firstHit, objectForFace } from './physics.js';
 import { pieceLife, pieceFade } from './walkphys.js';
 import { behaviourOfMesh, isDetachable } from './behave.js';
 
 const SPEED = 40;         // m/s: a ball leaving the gun
 const RADIUS = 0.025;     // m (× person size)
+const SIZE_MIN = 0.25, SIZE_MAX = 8; // ×: Ball size (gunSize; [ / ] while the Gun is on)
+/** The balls' size (× the usual): radius, push (× its square) and the width of dents, shatters and holes. */
+export const ballSize = () => THREE.MathUtils.clamp(+settings.gunSize || 1, SIZE_MIN, SIZE_MAX);
 const MASS = 0.25;        // kg: a ball (what it pushes with: MASS × speed)
 const RATE = 0.14;        // s between balls while the button is held
 const BOUNCE = 0.35;      // the share of its speed a ball keeps bouncing off (across the surface: 0.8)
@@ -45,6 +48,15 @@ export class WalkGun {
   /** Press: fire (and keep firing while held); capture phase on the canvas, like Grab. */
   bind() {
     const app = this.app, cv = app.viewer.renderer.domElement;
+    // [ / ] while the Gun is on: smaller / bigger balls (one press: ×1.25; Settings → Walk → Physics → Ball size)
+    window.addEventListener('keydown', (e) => {
+      if ((e.code !== 'BracketLeft' && e.code !== 'BracketRight') || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (app.mode.orbit || !app.walkGun || app.tool || e.target.closest?.('input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable="true"]')) return;
+      e.preventDefault();
+      const s = ballSize(), n = THREE.MathUtils.clamp(Math.round((e.code === 'BracketRight' ? s * 1.25 : s / 1.25) * 100) / 100, SIZE_MIN, SIZE_MAX);
+      if (n !== s) setSetting('gunSize', n);
+      app.toast?.(`Ball size ${n.toFixed(2).replace(/\.?0+$/, '')}× — [ smaller · ] bigger`, '', 1200);
+    });
     cv.addEventListener('pointerdown', (e) => {
       if (app.mode.orbit || !app.walkGun || app.tool) return;
       if (e.pointerType !== 'mouse' || e.button !== 0 || !app.input.locked) return; // a free mouse: the click captures it first; touch: the action button (input.virtualPress; a drag looks around)
@@ -71,13 +83,13 @@ export class WalkGun {
     } else cam.getWorldDirection(_d);
     if (!this.group.parent) app.viewer.scene.add(this.group);
     const mesh = new THREE.Mesh(this.geo, this.mat);
-    const r = RADIUS * this.scale;
+    const size = ballSize(), r = RADIUS * this.scale * size;
     mesh.scale.setScalar(r);
     mesh.castShadow = true;
     mesh.userData.noCollide = true;
     mesh.position.copy(_o).addScaledVector(_d, r * 4);
     this.group.add(mesh);
-    const ball = { mesh, v: _d.clone().multiplyScalar(SPEED * Math.sqrt(this.scale)), age: 0, hit: null, r }; // (hit: s since it first hit something)
+    const ball = { mesh, v: _d.clone().multiplyScalar(SPEED * Math.sqrt(this.scale)), age: 0, hit: null, r, size }; // (hit: s since it first hit something)
     this.balls.push(ball);
     while (this.balls.length > MAX_BALLS) this.remove(this.balls[0]);
     app.viewer.requestRender?.();
@@ -123,7 +135,7 @@ export class WalkGun {
       if (n.dot(_d) > 0) n.negate();
       const vn = b.v.dot(n);
       b.hit ??= 0;
-      if (sp > 3) this.impact(hit, b.v.clone());
+      if (sp > 3) this.impact(hit, b.v.clone(), b.size || 1);
       b.v.addScaledVector(n, -vn); // along the surface
       b.v.multiplyScalar(0.8).addScaledVector(n, -vn * BOUNCE);
       p.addScaledVector(n, 0.002);
@@ -171,13 +183,13 @@ export class WalkGun {
   }
 
   /** What a ball does to what it hit (v: its velocity). */
-  async impact(hit, v) {
+  async impact(hit, v, size = 1) {
     const app = this.app, phys = app.walkPhys, m = hit.object;
     if (!m?.isMesh) return;
     // Settings → Walk → Physics → Gun impact (×): the push, the dent's depth, and (by its square root) the dent's
     // and the shattered patch's width and how fast pieces fly
-    const P = THREE.MathUtils.clamp(settings.gunPower ?? 1, 0.1, 20), wide = Math.sqrt(P);
-    const J = v.clone().multiplyScalar(MASS * P), s = this.scale;
+    const P = THREE.MathUtils.clamp(settings.gunPower ?? 1, 0.1, 20), wide = Math.sqrt(P) * size; // (a bigger ball: wider dents, shatters and holes…)
+    const J = v.clone().multiplyScalar(MASS * P * size * size), s = this.scale; // (… and a harder push)
     const loose = phys.looseOf(m);
     if (loose?.piece) { phys.impulse(loose.piece.rb, J, hit.point); return; }
     const beh = behaviourOfMesh(m), det = isDetachable(m);

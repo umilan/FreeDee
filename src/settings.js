@@ -47,6 +47,7 @@ export const DEFAULTS = {
   bodyPower: 1,         // ×: walk mode, your body hitting things — 0: walking / running into things knocks off and breaks nothing; the speed it knocks things off with × this, the hole running breaks × its square root (bodyhit.js); 0–20
   bodyBreaks: true,     // walk mode: your body may break things — running (Shift) shatters Breakable parts and knocks Detachable ones off hard (a level comes apart); off: it only moves things (knocks Detachable parts loose, pushes loose things) (bodyhit.js)
   hitPower: 1,          // ×: landing / hit dents on Bendable things — depth × this, width × its square root (walkphys.js hitDent); 0.1–20
+  gunSize: 1,          // ×: Gun ball size (0.25–8; [ / ] while the Gun is on) — bigger: wider dents, shatters and holes, harder push (gun.js)
   gunHoles: false,     // walk Gun (5): its balls also make holes in Bendable things (a hole, dented round it), not only dents (Settings → Walk → Physics)
   gunKnocks: true,     // walk Gun (5): its balls knock ordinary things loose (Settings → Walk → Physics)
   grabReach: false,    // walk mode's Grab takes only things within reach (5 m × person size); off (default since v0.505): anything you point at
