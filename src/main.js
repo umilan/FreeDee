@@ -4003,14 +4003,13 @@ class App {
   }
 
   /**
-   * Alt+1 / 2 / 3: the left panel's tabs (Layers, Materials) · Alt+7 / 8 / 9: the right panel's (Design, Settings,
+   * Alt+1 / 2 / 3: the left panel's tabs (Layers, Materials, Library) · Alt+7 / 8 / 9: the right panel's (Design, Settings,
    * Help). Opens the panel on that tab; the key of the tab already showing closes the panel.
    */
   panelTabKey(n) {
     if (n <= 3) {
-      const tab = ['layers', 'materials'][n - 1];
-      if (!tab) { this.toast('The left panel has two tabs: Alt+1 Layers · Alt+2 Materials', '', 1500); return; }
-      const cur = settings.leftTab === 'materials' ? 'materials' : 'layers';
+      const tab = ['layers', 'materials', 'library'][n - 1];
+      const cur = ['layers', 'materials', 'library'].includes(settings.leftTab) ? settings.leftTab : 'layers'; // (Library is a tab of its own: Alt+1 on it goes to Layers)
       if (this.leftOpen && cur === tab) { this.setLeft(false); return; }
       this.setLeftTab(tab);
       if (!this.leftOpen) this.setLeft(true);

@@ -40,7 +40,7 @@ export function helpHTML() {
         <tr><td>${k('⇧')}+${k('⌘')}+${k('G')}</td><td>Ungroup: the selected group's layers go to its place in its parent and the empty group is removed; they stay where they are in the view. On a model's row: the row goes and its layers stand at the top of Layers (still one model: Model section, saving). One ⌘Z; kept with the session</td></tr>
         <tr><td>Layers: drag</td><td>Drag a row (or the selection) to reorder layers: a line shows where they go; drop onto the middle of a group's row to put them into it. They stay where they are in the view; only inside their own model; Esc cancels; one ⌘Z; kept with the session</td></tr>
         <tr><td>${k('⌘')}+${k('D')} (Ctrl+${k('D')})</td><td>Duplicate the selection: each copy goes right after its original, on the same level of Layers (also in Actions); ⌘Z undoes it</td></tr>
-        <tr><td>${k('Alt')}+${k('1')} · ${k('2')}</td><td>Left panel: Layers · Materials (the tab already showing: close the panel)</td></tr>
+        <tr><td>${k('Alt')}+${k('1')} · ${k('2')} · ${k('3')}</td><td>Left panel: Layers · Materials · Library (the tab already showing: close the panel; another one: switch to it)</td></tr>
         <tr><td>${k('Alt')}+${k('7')} · ${k('8')} · ${k('9')}</td><td>Right panel: Design · Settings · Help (the tab already showing: close the panel)</td></tr>
         <tr><td>${k('Alt')}+${k('L')}</td><td>Collapse the selected folder (nothing selected or not open: collapse all layers)</td></tr>
         <tr><td>${k('Alt')}+${k('Shift')}+${k('L')}</td><td>Expand all layers</td></tr>
