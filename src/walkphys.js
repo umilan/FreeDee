@@ -114,8 +114,17 @@ export class WalkPhysics {
   looseOf(mesh) {
     const pc = this.pieces.find((x) => x.mesh === mesh);
     if (pc) return { piece: pc };
-    const b = this.bodies.find((x) => isInside(mesh, x.obj));
+    const b = this.bodyOf(mesh);
     return b ? { b } : null;
+  }
+
+  /**
+   * The loose thing that holds obj: the nearest one up its tree, not gone — a part that came off a loose thing stays
+   * its child in the tree; the first one containing it was the parent (or, all of it come off, the gone root).
+   */
+  bodyOf(obj) {
+    for (let o = obj; o; o = o.parent) { const x = this.bodies.find((y) => y.obj === o && !y.gone); if (x) return x; }
+    return null;
   }
 
   /** Push a rigid body with impulse J (N·s, a Vector3) at world point p. */
@@ -320,7 +329,9 @@ export class WalkPhysics {
     if (!m || m.userData.island) return m;
     const whole = this.wholeOf(m); // (the whole object, when all of it is Detachable)
     if (whole !== m) return whole;
-    const g = m.parent, e = this.app.models.entryOf(m);
+    const g = m.parent, e = this.app.models.entryOf(m), own = this.bodyOf(m);
+    if (own && (own.obj === m || !g || !isInside(g, own.obj))) return m; // (loose: not past the loose thing that holds it)
+    if (g && this.bodies.some((x) => x.gone && x.obj === g)) return m; // (its group came apart already)
     if (!g || !e || g === e.inner || g === e.orient || g === e.wrapper || g.userData.splitIslands || hasSolid(g)) return m;
     const size = (o) => { const v = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()); return Math.max(v.x, v.y, v.z); };
     if (size(g) > UNIT_GROW * Math.max(size(m), 1e-6)) return m;
@@ -537,7 +548,7 @@ export class WalkPhysics {
     const reach = REACH * (app.personScale || 1);
     if (settings.grabReach !== false && hit.distance > reach) { app.toast(`Too far to reach — come closer (${reach.toFixed(reach < 10 ? 1 : 0)} m), or turn off Grab only within reach in walk Settings`, '', 2000); return; }
     const pending = (this.held = { b: null, id, pos, dist: hit.distance, point: hit.point.clone(), up: false });
-    let b = this.bodies.find((x) => x.obj === obj || isInside(obj, x.obj));
+    let b = this.bodyOf(obj);
     if (b && b.obj !== obj && isDetachable(obj)) b = this.detach(obj, b); // (obj: already its unit — main.js grabTarget) // a Detachable part of a loose thing: pulled off it
     if (!b && hasSolid(obj)) { this.held = null; app.toast(`${obj.name || 'It'} is Solid — it stays where it is (Material → Behaviour)`, '', 1800); return; }
     if (!b) {
