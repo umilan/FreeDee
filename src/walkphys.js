@@ -27,7 +27,11 @@ const G = 9.81;              // m/s²
 const STEP_ON = 0.15;        // m (× person size): you step onto loose things lower than this
 const MAX_PARTS = 48;        // more meshes than this in one thing: one hull for all of it
 const _box = new THREE.Box3();
-const MAX_STATIC = 600_000;  // triangles of the floor around loose things copied into Rapier
+const STATIC_CELL = 1;       // m (× person size): the floor is copied into Rapier in cells this big (walkphys updateStatic)
+const MAX_CELL = 40_000;     // triangles of one cell at most
+const STATIC_MARGIN = 0.5;   // m (× person size): the cells around each loose thing reach this far beyond its size
+const STATIC_BUDGET = 8;     // ms a frame for building cells (at least one): a burst spreads over a few frames
+const SLOW_STEP = 12;        // ms: a Rapier step slower than this — the next frames take one step each (less exact, no pile-up)
 const GRIP = 0.9;            // the most you push with: GRIP × your weight (what your shoes hold on the floor)
 const REACH = 5;             // m (× person size): the farthest you can grab
 const CARRY = 15;            // 1/s: how fast a carried thing catches up with where you hold it
@@ -69,7 +73,7 @@ export class WalkPhysics {
     this.bodies = [];   // { obj, start: [pos, quat, scale], offset (world matrix relative to the body), rb, mass, size, meshes }
     this.world = null;
     this.fixed = [];    // the floor's colliders in Rapier
-    this.region = null; // the box the floor was copied for
+    this.cells = null;  // the floor copied into Rapier: "i,j,k" → { col, box } (updateStatic)
     this.staticKey = null;
     this.skip = new Set(); // the meshes of loose things (left out of the walking collision)
     this.held = null;      // { b, local (the grabbed point, in the body), dist, pos (null: the crosshair) }
@@ -772,50 +776,87 @@ export class WalkPhysics {
   /** Copy the floor around the loose things from the walking collision into Rapier (again when it changed or they moved away). */
   updateStatic() {
     const app = this.app, c = settings.collisions ? app.collider : null, gy = app.physGroundY?.() ?? app.walkGroundY?.() ?? null;
-    const now = new THREE.Box3();
-    for (const b of [...this.bodies, ...this.pieces]) { const t = b.rb.translation(); now.expandByPoint(_p.set(t.x, t.y, t.z)); }
-    const reach = Math.max(4 * (app.personScale || 1), ...this.bodies.map((b) => b.size * 2));
-    const inside = this.region && this.region.containsBox(now.clone().expandByScalar(reach / 2));
-    if (!this.staticDirty && this.staticKey && this.staticKey[0] === c && this.staticKey[1] === gy && this.staticKey[2] === c?.userData.patched && inside) return;
+    const s0 = app.personScale || 1, C = STATIC_CELL * s0, M = STATIC_MARGIN * s0;
+    // the floor is copied in cells (a grid of C m), each its own Rapier collider, only the cells around the loose things
+    // (and long-lived pieces): a thing moving on adds the cells it reaches, a break builds again only the cells it
+    // touched — one copy of everything around them (200k triangles of a car) took half a second at every change
+    const key = this.staticKey, rebuilt = !key || key[0] !== c || key[1] !== gy;
+    const changed = rebuilt || this.staticDirty || key[2] !== c?.userData.patched;
+    this.cells ||= new Map(); // "i,j,k" → { col, box }
+    if (rebuilt) { // (another walking collision or ground: everything new, the ground plate too)
+      for (const f of this.fixed) this.world.removeCollider(f, false);
+      this.fixed = [];
+      for (const cell of this.cells.values()) if (cell.col) this.world.removeCollider(cell.col, false);
+      this.cells.clear();
+      if (gy != null) this.fixed.push(this.world.createCollider(R.ColliderDesc.cuboid(1e4, GROUND_HALF, 1e4).setTranslation(0, gy - GROUND_HALF, 0).setFriction(0.8).setRestitution(0.1))); // the ground plate: 100 m thick, so nothing goes through however fast (and step() lifts back what still did)
+    } else if (changed) { // a break / a part that came off: the cells where it happened go (built again below)
+      const near = this.wakeAt;
+      for (const [k, cell] of this.cells) {
+        if (near && !near.some((bx) => bx.intersectsBox(cell.box))) continue;
+        if (cell.col) this.world.removeCollider(cell.col, false);
+        this.cells.delete(k);
+      }
+    }
+    // the cells wanted: around each loose thing (its size and a margin), awake ones first; pieces (gone after ½ s) fall
+    // onto the ground plate and these — only long-lived ones (pieceLife > 1 s) get cells of their own
+    const want = new Map();
+    const add = (t, h, first) => {
+      const i0 = Math.floor((t.x - h) / C), i1 = Math.floor((t.x + h) / C), j0 = Math.floor((t.y - h) / C), j1 = Math.floor((t.y + h) / C), k0 = Math.floor((t.z - h) / C), k1 = Math.floor((t.z + h) / C);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) { const id = `${i},${j},${k}`; if (!want.has(id) || first) want.set(id, first || want.get(id)); }
+    };
+    if (c) {
+      for (const b of this.bodies) add(b.rb.translation(), b.size * 0.75 + M, !b.rb.isSleeping() && !calmFrozen(b.rb));
+      if (pieceLife() > 1) for (const pc of this.pieces) add(pc.rb.translation(), 0.5 * s0, false);
+    }
+    const missing = [...want.keys()].filter((id) => !this.cells.has(id)).sort((a, b) => want.get(b) - want.get(a)); // (awake ones first)
+    let dropped = false;
+    if (this.cells.size > want.size + 64) for (const [k, cell] of this.cells) if (!want.has(k)) { if (cell.col) this.world.removeCollider(cell.col, false); this.cells.delete(k); dropped = true; } // (a few spare stay: coming back is free)
+    if (!changed && !missing.length && !dropped) return;
     this.staticDirty = false;
+    this.staticKey = [c, gy, c?.userData.patched];
     // who is woken: everything when the walking collision was built anew; else only what lies near what changed (a
     // part that came loose, a floor that broke: wakeNear) — waking every resting thing at each copy (each part that
     // came off, each step of the area following you) made them all hop as they settled again (dancing)
-    const all = !this.staticKey || this.staticKey[0] !== c || this.staticKey[1] !== gy;
-    for (const f of this.fixed) this.world.removeCollider(f, false);
-    this.fixed = [];
-    const near = this.wakeAt || [], s = app.personScale || 1;
-    this.keepAsleep = [];
-    for (const b of this.bodies) {
-      const frozen = calmFrozen(b.rb);
-      if (!frozen && b.rb.isSleeping() === false) continue;
-      const t = b.rb.translation(), r = b.size * 0.75 + 0.3 * s;
-      if (all || near.some((bx) => bx.distanceToPoint(_p.set(t.x, t.y, t.z)) <= r)) { if (frozen) this.thaw(b); else b.rb.wakeUp(); } // (what rested on what broke away falls now)
-      else if (frozen) continue;
-      else this.keepAsleep.push(b.rb); // (Rapier wakes it at the next step, meeting the new copy: put back to sleep then)
+    if (changed) {
+      const near = this.wakeAt || [];
+      this.keepAsleep = [];
+      for (const b of this.bodies) {
+        const frozen = calmFrozen(b.rb);
+        if (!frozen && b.rb.isSleeping() === false) continue;
+        const t = b.rb.translation(), r = b.size * 0.75 + 0.3 * s0;
+        if (rebuilt || near.some((bx) => bx.distanceToPoint(_p.set(t.x, t.y, t.z)) <= r)) { if (frozen) this.thaw(b); else b.rb.wakeUp(); } // (what rested on what broke away falls now)
+        else if (frozen) continue;
+        else this.keepAsleep.push(b.rb); // (Rapier wakes it at the next step, meeting the new copy: put back to sleep then)
+      }
+      this.wakeAt = null;
     }
-    this.wakeAt = null;
-    this.region = now.clone().expandByScalar(reach * 2);
-    this.staticKey = [c, gy, c?.userData.patched];
-    if (c) {
+    // build the missing cells — within STATIC_BUDGET ms a frame (at least one): a burst of new cells spreads over a few
+    // frames (meanwhile the ground plate and the cells already there hold things)
+    const t0 = performance.now();
+    let tris = 0;
+    for (const id of missing) {
+      if (tris && performance.now() - t0 > STATIC_BUDGET) { this.staticDirty = false; break; }
+      const [i, j, k] = id.split(',').map(Number);
+      const box = new THREE.Box3(new THREE.Vector3(i * C, j * C, k * C), new THREE.Vector3((i + 1) * C, (j + 1) * C, (k + 1) * C));
       const v = [];
-      const reg = this.region;
       c.geometry.boundsTree.shapecast({
-        intersectsBounds: (box) => box.intersectsBox(reg),
-        intersectsTriangle: (tri, i) => {
-          if (v.length >= MAX_STATIC * 9 || !reg.intersectsTriangle(tri) || this.skip.has(objectForFace(c, i))) return false;
+        intersectsBounds: (bb) => bb.intersectsBox(box),
+        intersectsTriangle: (tri, fi) => {
+          if (v.length >= MAX_CELL * 9 || !box.intersectsTriangle(tri) || this.skip.has(objectForFace(c, fi))) return false;
           v.push(tri.a.x, tri.a.y, tri.a.z, tri.b.x, tri.b.y, tri.b.z, tri.c.x, tri.c.y, tri.c.z);
           return false;
         },
       });
+      let col = null;
       if (v.length) {
-        const idx = new Uint32Array(v.length / 3); for (let i = 0; i < idx.length; i++) idx[i] = i;
-        const desc = R.ColliderDesc.trimesh(new Float32Array(v), idx, R.TriMeshFlags.MERGE_DUPLICATE_VERTICES | R.TriMeshFlags.DELETE_DEGENERATE_TRIANGLES);
-        if (desc) this.fixed.push(this.world.createCollider(desc.setFriction(0.8)));
+        const idx = new Uint32Array(v.length / 3); for (let q = 0; q < idx.length; q++) idx[q] = q;
+        const desc = R.ColliderDesc.trimesh(new Float32Array(v), idx, R.TriMeshFlags.DELETE_DEGENERATE_TRIANGLES); // (no merging of shared points: much quicker to build)
+        if (desc) col = this.world.createCollider(desc.setFriction(0.8));
       }
+      this.cells.set(id, { col, box });
+      tris += v.length / 9 + 1;
     }
-    // the ground plate: 100 m thick, so nothing goes through however fast (and step() lifts back what still did)
-    if (gy != null) this.fixed.push(this.world.createCollider(R.ColliderDesc.cuboid(1e4, GROUND_HALF, 1e4).setTranslation(0, gy - GROUND_HALF, 0).setFriction(0.8).setRestitution(0.1)));
+    this.staticTris = 0; for (const cell of this.cells.values()) if (cell.col) this.staticTris++; // (cells with faces: performance)
   }
 
   /** At the next copy of the floor, wake the loose things near world box bx (what changed there). */
@@ -868,7 +909,8 @@ export class WalkPhysics {
       if (want.y < 0 && got.y > want.y + 1e-4) { player.velocity.y = 0; player.onGround = true; player.groundTime = 0; } // standing on one
       this.pushes(want, frameDt, dt);
     }
-    const hz = stepHz(), n = Math.max(1, Math.ceil(dt * hz - 0.01)); // (Physics quality: 30 · 60 · 120 steps a second)
+    const hz = stepHz(), n = this.slowSteps > 0 ? 1 : Math.max(1, Math.ceil(dt * hz - 0.01)); // (Physics quality: 30 · 60 · 120 steps a second; slow steps: one a frame)
+    if (this.slowSteps > 0) this.slowSteps--;
     if (w.integrationParameters && w.integrationParameters.numSolverIterations !== solverPasses()) w.integrationParameters.numSolverIterations = solverPasses();
     w.timestep = dt / n;
     const calm = calmOn(), ps = this.app.personScale || 1; // (Calm physics: calmphys.js)
@@ -877,7 +919,9 @@ export class WalkPhysics {
       this.carry(dt / n);
       const hb = this.held?.b?.rb, hv = hb && hb.linvel(); // (what you carry: its speed before the step — the step's change is the hit: heldHit)
       const snap = calm ? calmBefore([...this.bodies.map((b) => [b.rb, b.born]), ...this.pieces.map((pc) => [pc.rb, pc.born])], this.held?.b?.rb) : null;
+      const ts = performance.now();
       if (calm) w.step(this.evq ||= new R.EventQueue(false), calmHooks); else w.step(); // (Calm: with the tangle filter)
+      if (performance.now() - ts > SLOW_STEP) this.slowSteps = 30; // (half a second of single steps: the frame time stops growing with more steps)
       if (this.keepAsleep?.length) { for (const rb of this.keepAsleep) if (rb.isValid?.() !== false) rb.sleep(); this.keepAsleep = null; } // (updateStatic)
       if (snap) calmAfter(snap, dt / n, ps);
       if (hv && this.held?.b?.rb === hb) heldHit(this, this.held, hv, hb.linvel());
@@ -1108,7 +1152,7 @@ export class WalkPhysics {
     safe(() => this.world?.free());
     safe(() => { calmForget(); this.evq?.free?.(); });
     this.evq = null;
-    this.world = null; this.cc = null; this.capsule = null; this.fixed = []; this.region = null; this.staticKey = null;
+    this.world = null; this.cc = null; this.capsule = null; this.fixed = []; this.cells = null; this.staticKey = null;
     if (err) throw err;
     if (n) {
       this.app.toast(`${n === 1 ? 'The loose thing is' : `${n} loose things are`} back in place`, '', 1400);
