@@ -19,6 +19,12 @@ const RADIUS = 0.025;     // m (× person size)
 const SIZE_MIN = 0.025, SIZE_MAX = 8; // ×: Ball size (gunSize; [ / ] while the Gun is on)
 /** The balls' size (× the usual): radius, push (× its square) and the width of dents, shatters and holes. */
 export const ballSize = () => THREE.MathUtils.clamp(+settings.gunSize || 1, SIZE_MIN, SIZE_MAX);
+/** The crosshair's gap (px) for a ball size: 12 px × size^0.75 from 0.25× up; below, evenly (by the log) down to 1 px at the smallest. */
+export function crossGap(size) {
+  const at = 12 * 0.25 ** 0.75; // (≈ 4.2 px at 0.25×)
+  if (size >= 0.25) return 12 * size ** 0.75;
+  return 1 + (at - 1) * Math.max(0, Math.log(size / SIZE_MIN) / Math.log(0.25 / SIZE_MIN));
+}
 const MASS = 0.25;        // kg: a ball (what it pushes with: MASS × speed)
 const RATE = 0.14;        // s between balls while the button is held
 const BOUNCE = 0.35;      // the share of its speed a ball keeps bouncing off (across the surface: 0.8)
@@ -97,13 +103,14 @@ export class WalkGun {
     app.viewer.requestRender?.();
   }
 
-  /** The crosshair shows the ball size while the Gun is on: four ticks around a gap as wide as the ball (12 px at 1×, 4–64 px). */
+  /** The crosshair shows the ball size while the Gun is on: four ticks around a gap that grows with the ball (1 px at 0.025×, 12 px at 1×, 64 px at 8×). */
   syncCrosshair() {
     const on = !!this.app.walkGun && !this.app.mode.orbit && !this.app.tool, size = ballSize();
     if (on === this._xOn && size === this._xSize) return;
     this._xOn = on; this._xSize = size;
     document.body.classList.toggle('gun-aim', on);
-    if (on) document.getElementById('crosshair')?.style.setProperty('--gap', `${Math.max(4, Math.round(12 * size ** 0.75))}px`);
+    const el = on && document.getElementById('crosshair');
+    if (el) { const g = Math.round(crossGap(size) * 2) / 2; el.style.setProperty('--gap', `${g}px`); el.classList.toggle('fine', g < 6); } // (fine: 1 px ticks, so a small gap still shows)
   }
 
   remove(b) { this.balls.splice(this.balls.indexOf(b), 1); b.mesh.removeFromParent(); }

@@ -174,6 +174,14 @@ body.gun-aim #crosshair {
   transition: width 0.12s, height 0.12s, margin 0.12s;
 }
 body.gun-aim #crosshair::before, body.gun-aim #crosshair::after { display: none; }
+body.gun-aim #crosshair.fine { /* tiny balls: 1 px ticks and a lighter shadow, so a gap of 1–5 px stays open */
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.95)) top center / 1px var(--t) no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.95)) bottom center / 1px var(--t) no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.95)) left center / var(--t) 1px no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.95)) right center / var(--t) 1px no-repeat;
+  filter: drop-shadow(0 0 0.5px rgba(0, 0, 0, 0.9));
+}
 
 .hint {
   position: absolute; left: 50%; bottom: calc(80px + var(--safe-bottom)); transform: translateX(-50%);
